@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Box, Button, Checkbox, Container, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Link, Paper, Stack, Typography } from '@mui/material';
-import { getSession } from '../auth';
+import { getSession, signOut } from '../auth';
 import TraineeDashboard from './TraineeDashboard';
 import { acceptConsent, CONSENT_DECLARATION, CONSENT_VERSION, fetchConsentStatus, type ConsentRecord } from '../consent';
 
@@ -12,29 +12,9 @@ function readRows(key: string): Row[] { try { const value: unknown = JSON.parse(
 const identity = (row: Row) => String(row.userId ?? row.traineeId ?? row.participantId ?? row.id ?? '').trim().toLowerCase();
 
 export function ConsentAcceptance({ checked, onChange }: { checked: boolean; onChange: (accepted: boolean) => void }) {
-  const [open, setOpen] = useState(false);
-  const [viewed, setViewed] = useState(false);
   return <Stack spacing={.5}>
-    <Typography variant="caption" color="text.secondary" sx={{ pl: 4 }}>
-      <Link component="button" type="button" onClick={() => { setOpen(true); setViewed(true); }}>View complete Consent Form</Link>
-      {' · '}
-      <Link href={`${base}privacy-policy`} target="_blank" rel="noreferrer">Privacy Policy</Link>
-    </Typography>
-    <FormControlLabel control={<Checkbox checked={checked} disabled={!viewed} onChange={event => onChange(event.target.checked)} />} label="I have read and agree to the Consent Form." />
-    <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="md" aria-labelledby="open-registration-consent-title">
-      <DialogTitle id="open-registration-consent-title">Consent Form · Version {CONSENT_VERSION}</DialogTitle>
-      <DialogContent dividers>
-        <Stack spacing={2}>
-          <Typography>{CONSENT_DECLARATION}</Typography>
-          <Typography>Acceptance is recorded with your account, the consent version, and the time of acceptance. Your information is used to manage registration and deliver, administer, and report on training, including attendance, assessments, feedback, and certificates.</Typography>
-          <Typography>Questions? Contact your Training Portal administrator if you have questions about your information or need help with a record.</Typography>
-        </Stack>
-      </DialogContent>
-      <DialogActions sx={{ p: 2 }}>
-        <Button onClick={() => setOpen(false)}>Close</Button>
-        <Button variant="contained" onClick={() => { setViewed(true); onChange(true); setOpen(false); }}>Agree and Continue</Button>
-      </DialogActions>
-    </Dialog>
+    <Typography variant="body2" color="text.secondary">{CONSENT_DECLARATION}</Typography>
+    <FormControlLabel control={<Checkbox checked={checked} onChange={event => onChange(event.target.checked)} />} label="I have read and agree to the Consent Form." />
   </Stack>;
 }
 
@@ -52,8 +32,7 @@ function saveAcceptanceLocally(userId: string, record: ConsentRecord) {
 export function TraineeConsentGate({ children }: { children?: ReactNode }) {
   const session = getSession();
   const userId = session?.userId ?? '';
-  const trainee = readRows(TRAINEES_KEY).find(row => identity(row) === userId.toLowerCase() || String(row.userId ?? row.traineeId ?? row.id ?? '').toLowerCase() === userId.toLowerCase() || String(row.email ?? '').toLowerCase() === userId.toLowerCase());
-  const requiresConsent = Boolean(trainee && (trainee.consentStatus === 'Pending' || trainee.source === 'Excel upload'));
+  const requiresConsent = session?.role === 'trainee';
   const [pending, setPending] = useState(false);
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -87,6 +66,11 @@ export function TraineeConsentGate({ children }: { children?: ReactNode }) {
     finally { setBusy(false); }
   }
 
+  function decline() {
+    signOut();
+    window.location.assign(`${base}#/login`);
+  }
+
   if (!requiresConsent || (!pending && !loading)) return <>{children ?? <TraineeDashboard />}</>;
   return <>
     <Dialog open disableEscapeKeyDown onClose={() => undefined} fullWidth maxWidth="sm" aria-labelledby="trainee-consent-title">
@@ -94,16 +78,12 @@ export function TraineeConsentGate({ children }: { children?: ReactNode }) {
       <DialogContent>
         <Stack spacing={2}>
           <Typography>{CONSENT_DECLARATION}</Typography>
-          <Stack direction="row" spacing={2}>
-            <Link href={`${base}consent-form`} target="_blank" rel="noreferrer">View complete Consent Form</Link>
-            <Link href={`${base}privacy-policy`} target="_blank" rel="noreferrer">Privacy Policy</Link>
-          </Stack>
           {error && <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => void checkStatus()} disabled={loading}>Retry</Button>}>{error}</Alert>}
           {loading && <Typography role="status" color="text.secondary">Checking your consent status…</Typography>}
           <FormControlLabel control={<Checkbox checked={checked} onChange={event => setChecked(event.target.checked)} disabled={loading} />} label="I have read and agree to the Consent Form and Privacy Policy." />
         </Stack>
       </DialogContent>
-      <DialogActions sx={{ p: 2 }}><Button variant="contained" onClick={() => void accept()} disabled={!checked || busy || loading}>{busy ? 'Saving…' : 'Accept & Continue'}</Button></DialogActions>
+      <DialogActions sx={{ p: 2, justifyContent: 'space-between' }}><Button color="inherit" onClick={decline} disabled={busy}>I do not agree · Sign out</Button><Button variant="contained" onClick={() => void accept()} disabled={!checked || busy || loading}>{busy ? 'Saving…' : 'Accept & Continue'}</Button></DialogActions>
     </Dialog>
   </>;
 }

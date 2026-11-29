@@ -22,6 +22,7 @@ export type MenuKey =
   | 'holiday-master'
   | 'trainer-repository'
   | 'trainer-evidence'
+  | 'trainee-evidence'
   | 'upload-documents';
 
 export type UserRecord = { userId: string; role: UserRole; active: boolean; email?: string; password?: string; passwordHistory?: string[] };
@@ -49,7 +50,7 @@ const ROLE_MENUS: Record<UserRole, readonly MenuKey[]> = {
   'state-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'attendance', 'assessment-feedback', 'mis-reports', 'trainer-repository', 'trainer-evidence'],
   'school-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'attendance', 'content-library', 'assessment-feedback', 'trainer-repository'],
   trainer: ['dashboard', 'projects', 'batches', 'attendance', 'content-library', 'assessment-feedback', 'trainer-repository', 'upload-documents'],
-  trainee: ['dashboard', 'projects', 'content-library', 'assessments', 'assessment-feedback', 'certificates'],
+  trainee: ['dashboard', 'projects', 'content-library', 'assessments', 'assessment-feedback', 'certificates', 'trainee-evidence'],
   'reporting-audit-user': ['dashboard', 'projects', 'mis-reports'],
 };
 
@@ -63,6 +64,7 @@ export function canAccessRoute(role: UserRole, path: string) {
   if (path === '/assessments') return canAccessMenu(role, 'assessment-feedback');
   if (path === '/trainers') return canAccessMenu(role, 'trainer-repository');
   if (path === '/trainer-evidence') return canAccessMenu(role, 'trainer-evidence');
+  if (path === '/trainee-evidence') return canAccessMenu(role, 'trainee-evidence');
   if (path === '/upload-documents') return canAccessMenu(role, 'upload-documents');
   if (path === '/registration-requests') return ['schoolnet-super-admin', 'schoolnet-project-admin', 'state-admin', 'school-admin', 'trainer'].includes(role);
   if (!path || path === '/') return canAccessMenu(role, 'dashboard');
@@ -88,6 +90,11 @@ const DEFAULT_USERS: UserRecord[] = [
   { userId: 'Demo7', role: 'trainee', active: true, email: 'Demo7@gmail.com' },
   { userId: 'Demo8', role: 'reporting-audit-user', active: true, email: 'Demo8@gmail.com' },
   { userId: 'Kalidas', role: 'trainee', active: true, password: 'demo1@123' },
+  { userId: 'Trainee1', role: 'trainee', active: true, email: 'Trainee1@gmail.com', password: 'Pass@12345' },
+  { userId: 'Trainee2', role: 'trainee', active: true, email: 'Trainee2@gmail.com', password: 'Pass@12345' },
+  { userId: 'Trainee3', role: 'trainee', active: true, email: 'Trainee3@gmail.com', password: 'Pass@12345' },
+  { userId: 'Trainee4', role: 'trainee', active: true, email: 'Trainee4@gmail.com', password: 'Pass@12345' },
+  { userId: 'Trainee5', role: 'trainee', active: true, email: 'Trainee5@gmail.com', password: 'Pass@12345' },
 ];
 const roleValues = new Set<UserRole>(ROLES);
 const legacyRoleMap: Record<string, UserRole> = {

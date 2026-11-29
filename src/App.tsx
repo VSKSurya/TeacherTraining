@@ -66,7 +66,7 @@ function AppContent() {
     const pages: Record<string, string> = {
       '/login': 'Sign In', '/privacy-policy': 'Privacy Policy', '/consent-form': 'Consent Form', '/register': 'Open Registration', '/recover-trainee': 'Recover Trainee ID',
       '/projects': 'Projects', '/training-plans': 'Training Plans', '/batches': 'Batches',
-      '/registration-requests': 'Registration Requests', '/trainers': 'Trainer Directory', '/trainer-evidence': 'Trainer Evidence', '/upload-documents': 'Training Evidence', '/change-password': 'Change Password',
+      '/registration-requests': 'Registration Requests', '/trainers': 'Trainer Directory', '/trainer-evidence': 'Trainer Evidence', '/trainee-evidence': 'Training Evidence', '/upload-documents': 'Training Evidence', '/change-password': 'Change Password',
       '/attendance': 'Daily Attendance', '/holiday-master': 'Holiday Master',
       '/content-library': 'Learning Library', '/assessments': 'Assessments and Feedback',
       '/certificates': 'Certificate Templates',
@@ -103,6 +103,8 @@ function AppContent() {
       ? path === '/projects' ? <Projects />
         : path === '/content-library' ? <ContentLibrary />
           : path === '/assessments' ? <AssessmentFeedback />
+            : path === '/certificates' ? <TraineeDashboard certificatesOnly />
+              : path === '/trainee-evidence' ? <TrainerEvidence />
             : <TraineeDashboard />
       : <TraineeDashboard />;
     return <ThemeProvider theme={theme}><CssBaseline /><TraineeConsentGate>{traineePage}</TraineeConsentGate></ThemeProvider>;

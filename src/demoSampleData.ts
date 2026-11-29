@@ -2,6 +2,7 @@ import { kgbvSchools } from './data/kgbvSchools';
 import { trainerProfiles, TRAINER_AVAILABILITY_KEY, TRAINER_PROFILES_KEY, type TrainerAvailability, type TrainerProfile } from './trainerStore';
 
 const samplePrefix = 'DEMO-SAMPLE-';
+const demoConsentSeedMigrationKey = 'teacher-training-demo-open-registration-consent-v1';
 const school = kgbvSchools.find(item => item.state === 'Andhra Pradesh') ?? kgbvSchools[0];
 const projectId = `${samplePrefix}PROJECT-001`;
 const planId = `${samplePrefix}PLAN-001`;
@@ -189,6 +190,21 @@ export function seedDemoSampleData() {
     { id: `${samplePrefix}REG-APPROVED`, batchId: upcomingBatchId, batchCode: 'BATCH-DEMO-NOV', projectId, traineeId: demoTraineeId, userId: 'Demo7', traineeName: trainee.name, name: trainee.name, email: trainee.email, phone: trainee.phone, category: 'Teacher', consentProvided: true, status: 'Approved', registrationStatus: 'Approved', approvalStatus: 'Approved', approved: true, source: 'Demo data', submittedAt: '2026-10-12T09:00:00.000Z', submittedBy: 'Demo7', reviewedBy: 'Demo6', reviewedAt: '2026-10-13T09:00:00.000Z' },
     { id: `${samplePrefix}REG-PENDING`, batchId: upcomingBatchId, batchCode: 'BATCH-DEMO-NOV', projectId, traineeId: pendingTraineeId, traineeName: pendingTrainee.name, name: pendingTrainee.name, email: pendingTrainee.email, phone: pendingTrainee.phone, category: 'Teacher', consentProvided: true, status: 'Pending', registrationStatus: 'Pending', approvalStatus: 'Pending', approved: false, source: 'Demo data', submittedAt: '2026-10-20T09:00:00.000Z', submittedBy: 'Demo7' },
   ];
+  const openRegistrationAccounts = [
+    { userId: 'Trainee1', name: 'Aarav Sharma', phone: '+91 90000 20001' },
+    { userId: 'Trainee2', name: 'Meera Reddy', phone: '+91 90000 20002' },
+    { userId: 'Trainee3', name: 'Rohan Kumar', phone: '+91 90000 20003' },
+    { userId: 'Trainee4', name: 'Ananya Patel', phone: '+91 90000 20004' },
+    { userId: 'Trainee5', name: 'Ishaan Das', phone: '+91 90000 20005' },
+  ].map((account, index) => {
+    const traineeId = `${samplePrefix}OPEN-TRAINEE-${String(index + 1).padStart(3, '0')}`;
+    const email = `${account.userId}@gmail.com`;
+    const submittedAt = `2026-11-${String(25 + index).padStart(2, '0')}T09:00:00.000Z`;
+    const profile = { gender: ['Male', 'Female', 'Male', 'Female', 'Male'][index], designation: 'Teacher', classesTaught: [['Class 6', 'Class 7'], ['Class 8'], ['Class 9', 'Class 10'], ['Class 6'], ['Class 11', 'Class 12']][index], subjectsTaught: [['Mathematics', 'Science'], ['English', 'Languages'], ['Science'], ['Social Studies'], ['Computer-CT']][index], teachingExperience: ['6-10 Years', '1-5 Years', '11-15 Years', '1-5 Years', '6-10 Years'][index], state: school.state, district: school.district, block: school.block, schoolName: school.school, schoolUdise: school.udise };
+    const trainee = { id: traineeId, traineeId, userId: account.userId, name: account.name, email, phone: account.phone, category: 'Teacher', ...profile, projectId, status: 'Pending', consentProvided: false, consentStatus: 'Pending', consentVersion: '2026-01', source: 'Demo data', createdAt: submittedAt, createdBy: 'Demo2' };
+    const registration = { id: `${samplePrefix}REG-OPEN-${String(index + 1).padStart(3, '0')}`, batchId: openRegistrationBatchId, batchCode: 'BATCH-DEMO-OPEN', projectId, traineeId, userId: account.userId, traineeName: account.name, name: account.name, email, phone: account.phone, category: 'Teacher', ...profile, consentProvided: false, consentStatus: 'Pending', consentVersion: '2026-01', status: 'Pending', registrationStatus: 'Pending', approvalStatus: 'Pending', approved: false, source: 'Demo data', submittedAt, submittedBy: 'Open Registration demo' };
+    return { trainee, registration, consent: { id: `${samplePrefix}OPEN-CONSENT-${String(index + 1).padStart(3, '0')}`, userId: account.userId, status: 'Pending', version: '2026-01', source: 'Demo data' } };
+  });
 
   addSamples('teacher-training-projects', [project]);
   addSamples('teacher-training-plans', [plan]);
@@ -204,8 +220,25 @@ export function seedDemoSampleData() {
   }
   addSamples('teacher-training-project-plan-associations', [association]);
   addSamples('teacher-training-batch-plan-uses', batches);
-  addSamples('teacher-training-trainees', [trainee, pendingTrainee, kalidasTrainee]);
-  addSamples('teacher-training-registrations', registrations);
+  addSamples('teacher-training-trainees', [trainee, pendingTrainee, kalidasTrainee, ...openRegistrationAccounts.map(item => item.trainee)]);
+  addSamples('teacher-training-registrations', [...registrations, ...openRegistrationAccounts.map(item => item.registration)]);
+  addSamples('teacher-training-consent-records', openRegistrationAccounts.map(item => item.consent));
+  if (localStorage.getItem(demoConsentSeedMigrationKey) !== 'true') {
+    const demoUsers = new Set(openRegistrationAccounts.map(item => item.trainee.userId.toLowerCase()));
+    const pendingTrainees = rows('teacher-training-trainees').map(record => demoUsers.has(String(record.userId ?? '').toLowerCase())
+      ? { ...record, consentStatus: 'Pending', consentProvided: false, consentVersion: '2026-01', consentAcceptedAt: undefined }
+      : record);
+    const pendingRegistrations = rows('teacher-training-registrations').map(record => demoUsers.has(String(record.userId ?? '').toLowerCase())
+      ? { ...record, consentStatus: 'Pending', consentProvided: false, consentVersion: '2026-01', consentAcceptedAt: undefined }
+      : record);
+    const pendingConsents = rows('teacher-training-consent-records').map(record => demoUsers.has(String(record.userId ?? '').toLowerCase())
+      ? { ...record, status: 'Pending', version: '2026-01', acceptedAt: undefined, source: 'Demo data' }
+      : record);
+    localStorage.setItem('teacher-training-trainees', JSON.stringify(pendingTrainees));
+    localStorage.setItem('teacher-training-registrations', JSON.stringify(pendingRegistrations));
+    localStorage.setItem('teacher-training-consent-records', JSON.stringify(pendingConsents));
+    localStorage.setItem(demoConsentSeedMigrationKey, 'true');
+  }
   addSamples('teacher-training-attendance-records', ['2026-09-14', '2026-09-15', '2026-09-16'].map((trainingDate, index) => ({ id: `${samplePrefix}ATTENDANCE-${index + 1}`, projectId, batchId: pastBatchId, batchCode: 'BATCH-DEMO-PAST', trainingDate, traineeId: demoTraineeId, userId: 'Demo7', traineeName: trainee.name, status: index === 2 ? 'Absent' : 'Present', markedBy: 'Demo6', markedAt: `${trainingDate}T10:00:00.000Z` })));
   addSamples('teacher-training-assessment-records', [{ id: `${samplePrefix}ASSESSMENT-001`, projectId, batchId: pastBatchId, batchCode: 'BATCH-DEMO-PAST', traineeId: demoTraineeId, userId: 'Demo7', traineeName: trainee.name, name: 'Digital teaching post-assessment', status: 'Passed', completed: true, score: 86, submittedAt: '2026-09-16T12:00:00.000Z' }, { id: `${samplePrefix}ASSESSMENT-002`, projectId, batchId: upcomingBatchId, batchCode: 'BATCH-DEMO-NOV', traineeId: demoTraineeId, userId: 'Demo7', traineeName: trainee.name, name: 'Digital teaching pre-assessment', status: 'Pending', completed: false }]);
   const sampleAssessments = rows('teacher-training-assessment-records');

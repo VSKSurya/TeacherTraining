@@ -29,7 +29,7 @@ function fmtDate(value: string) { return value ? formatDate(value) : 'Date pendi
 function batchIds(batch: Batch) { return new Set(batchIdentifiers(batch)); }
 function Metric({ label, value, detail, color = '#153f68' }: { label: string; value: string | number; detail: string; color?: string }) { return <Paper elevation={0} sx={{ p: 1.75, border: '1px solid #e3ebf3', borderRadius: 2, minHeight: 108 }}><Typography variant="caption" sx={{ fontWeight: 700, color: '#60788e' }}>{label}</Typography><Typography variant="h4" sx={{ mt: .5, fontWeight: 800, color, fontSize: 'clamp(22px,2vw,29px)' }}>{value}</Typography><Typography variant="caption" color="text.secondary">{detail}</Typography></Paper>; }
 
-export default function TraineeDashboard() {
+export default function TraineeDashboard({ certificatesOnly = false }: { certificatesOnly?: boolean } = {}) {
   const session = getSession();
   const traineeId = session?.userId ?? '';
   const registrations = useMemo(() => readRows<Row>(KEYS.registrations), []);
@@ -103,7 +103,9 @@ export default function TraineeDashboard() {
   const completionRate = eligibleCompletionCount ? Math.round(trainingDone / eligibleCompletionCount * 100) : 0;
   const ownName = text(ownRegistrations[0]?.traineeName ?? ownRegistrations[0]?.participantName ?? ownRegistrations[0]?.name) || traineeId;
 
-  return <div className="app"><Sidebar /><main className="main"><Topbar title="Trainee Dashboard" description={`Demo7 trainee access: register for eligible batches, view assigned training and resources, complete assessments, provide feedback, and access certificates when eligible · ${ownName}`} />
+  if (certificatesOnly) return <div className="app"><Sidebar activePage="Certificates" /><main className="main"><Topbar title="My Certificates" description={`Certificates issued to ${ownName}.`} /><Box sx={{ maxWidth: 1440, m: 0, pb: 3 }}><Paper elevation={0} sx={{ p: 2, border: '1px solid #e3ebf3', borderRadius: 2 }}><Typography variant="h6" sx={{ fontWeight: 750, mb: 1 }}>Available certificates</Typography>{ownCertificates.length ? <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">{ownCertificates.map((row, index) => { const batch = batchById.get(rowBatch(row)); const link = text(row.downloadUrl ?? row.certificateUrl); return <Paper key={`${text(row.id) || index}`} variant="outlined" sx={{ p: 1.25, minWidth: 220, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}><Box><Typography variant="body2" sx={{ fontWeight: 700 }}>{text(row.title ?? row.certificateName) || 'Training certificate'}</Typography><Typography variant="caption" color="text.secondary">{batch?.batchCode || batchCodeForRecord(row, batches) || 'Completed batch'}</Typography></Box>{link ? <Button size="small" href={link} target="_blank" rel="noreferrer" sx={{ textTransform: 'none' }}>View</Button> : <Chip size="small" color="success" label="Issued" />}</Paper>; })}</Stack> : <Typography variant="body2" color="text.secondary">No certificates have been issued to your trainee account.</Typography>}</Paper></Box></main></div>;
+
+  return <div className="app"><Sidebar /><main className="main"><Topbar title="Trainee Dashboard" description={`Trainee access: register for eligible batches, view assigned training and resources, complete assessments, provide feedback, and access certificates when eligible · ${ownName}`} />
     <Box sx={{ maxWidth: 1440, m: 0, pb: '24px' }}>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2,minmax(0,1fr))', md: 'repeat(4,minmax(0,1fr))' }, gap: 1.25 }}>
         <Metric label="Registered batches" value={ownRegistrations.length} detail={`${approvedRegistrations.length} approved`} />

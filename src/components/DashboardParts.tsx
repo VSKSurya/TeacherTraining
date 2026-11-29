@@ -19,7 +19,7 @@ const Markup = memo(function Markup({ html, className }: { html: string; classNa
   const baseAwareHtml = html.replace(/\b(src|href)="\/(?!\/)/g, (_match, attribute: string) => `${attribute}="${import.meta.env.BASE_URL}`);
   return <div className={`component-markup ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: baseAwareHtml }} />;
 });
-export type AppPage = 'Dashboard' | 'Projects' | 'Training Plans' | 'Batches' | 'Attendance' | 'Content Library' | 'Assessments & Feedback' | 'Certificates' | 'Batch Performance' | 'Training Summary' | 'Attendance Report' | 'Assessment & Feedback Report' | 'Participant Wise Feedback Report' | 'Holiday Master' | 'Trainer Directory' | 'Uploaded Documents' | 'Upload Documents' | 'Compliance Checklist';
+export type AppPage = 'Dashboard' | 'Projects' | 'Training Plans' | 'Batches' | 'Attendance' | 'Content Library' | 'Assessments & Feedback' | 'Certificates' | 'Batch Performance' | 'Training Summary' | 'Attendance Report' | 'Assessment & Feedback Report' | 'Participant Wise Feedback Report' | 'Holiday Master' | 'Trainer Directory' | 'Uploaded Documents' | 'Upload Documents' | 'Training Evidence' | 'Compliance Checklist';
 export function Sidebar({ activePage = 'Dashboard' }: { activePage?: AppPage }) {
   const dashboard = activePage === 'Dashboard';
   const role = getSession()?.role ?? 'sponsor-admin';
@@ -31,8 +31,8 @@ export function Sidebar({ activePage = 'Dashboard' }: { activePage?: AppPage }) 
     .replace('class="side-link" href="#attendance"', `class="side-link${activePage === 'Attendance' ? ' active' : ''}" href="#/attendance"${activePage === 'Attendance' ? ' aria-current="page"' : ''}`)
     .replace('class="side-link" href="Attendance.html"', `class="side-link${activePage === 'Attendance' ? ' active' : ''}" href="#/attendance"${activePage === 'Attendance' ? ' aria-current="page"' : ''}`)
     .replace('class="side-link" href="ContentLibrary.html"', `class="side-link${activePage === 'Content Library' ? ' active' : ''}" href="#/content-library"${activePage === 'Content Library' ? ' aria-current="page"' : ''}`);
-  const evidenceHref = role === 'trainer' ? '#/upload-documents' : '#/trainer-evidence';
-  const evidencePage = role === 'trainer' ? 'Upload Documents' : 'Uploaded Documents';
+  const evidenceHref = role === 'trainer' ? '#/upload-documents' : role === 'trainee' ? '#/trainee-evidence' : '#/trainer-evidence';
+  const evidencePage = role === 'trainer' ? 'Upload Documents' : role === 'trainee' ? 'Training Evidence' : 'Uploaded Documents';
   html = html.replace('</nav>', `<a class="side-link${activePage === 'Trainer Directory' ? ' active' : ''}" href="#/trainers"${activePage === 'Trainer Directory' ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9" cy="8" r="3.2" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 20c.4-3.5 2.2-5.3 5.5-5.3s5.1 1.8 5.5 5.3M16 7h5m-5 4h5m-5 4h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Trainer Directory</span></a><a class="side-link${activePage === evidencePage ? ' active' : ''}" href="${evidenceHref}"${activePage === evidencePage ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6.5 3.5h8l4 4v12a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4.5 19.5v-14A2 2 0 0 1 6.5 3.5Zm8 0v4h4M8 11.5h8M8 14.5h5m.5 3 1.5 1.5 3-3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Training Evidence</span></a><a class="side-link${activePage === 'Holiday Master' ? ' active' : ''}" href="#/holiday-master"${activePage === 'Holiday Master' ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M7.5 3v4m9-4v4m-13 2h17M8 13h3m2 0h3m-8 4h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Holiday Master</span></a></nav>`);
   html = html.replace('href="#effectiveness">Feedback Report</a>', 'href="#/reports/assessment-feedback">Assessment &amp; Feedback Report</a>');
   html = html.replace('href="#/reports/assessment-feedback">Assessment &amp; Feedback Report</a>', 'href="#/reports/assessment-feedback">Assessment &amp; Feedback Report</a><a href="#/reports/participant-feedback">Participant Wise Feedback Report</a>');
@@ -45,7 +45,7 @@ export function Sidebar({ activePage = 'Dashboard' }: { activePage?: AppPage }) 
   const menuByLabel: Record<string, MenuKey> = {
     Dashboard: 'dashboard', Projects: 'projects', 'Training Plans': 'training-plans', Batches: 'batches',
     Attendance: 'attendance', 'Content Library': 'content-library', Assessments: 'assessments',
-    Certificates: 'certificates', 'MIS Reports': 'mis-reports', 'Holiday Master': 'holiday-master', 'Trainer Directory': 'trainer-repository', 'Uploaded Documents': 'trainer-evidence', 'Upload Documents': 'upload-documents',
+    Certificates: 'certificates', 'MIS Reports': 'mis-reports', 'Holiday Master': 'holiday-master', 'Trainer Directory': 'trainer-repository', 'Uploaded Documents': 'trainer-evidence', 'Upload Documents': 'upload-documents', 'Training Evidence': 'trainee-evidence',
   };
   const sidebarDocument = new DOMParser().parseFromString(html, 'text/html');
   const activeReportHref = reportLinks[activePage];

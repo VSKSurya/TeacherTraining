@@ -9,6 +9,7 @@ import { phaseNames } from '../data/reportData';
 import { kgbvSchools } from '../data/kgbvSchools';
 import { useDispatch, useSelector } from 'react-redux';
 import { setPhase, type RootState } from '../store';
+import { batchIdentifiers } from '../batchCodes';
 
 const EVIDENCE_KEY = 'teacher-training-trainer-evidence';
 const BATCHES_KEY = 'teacher-training-batch-plan-uses';
@@ -34,6 +35,8 @@ function FilterBreadcrumb({ values, labels }: { values: Record<string, string>; 
 export default function TrainerEvidence() {
   const session = getSession();
   const isTrainer = session?.role === 'trainer';
+  const isTrainee = session?.role === 'trainee';
+  const isReviewer = !isTrainer && !isTrainee;
   const dispatch = useDispatch();
   const { selectedPhase, audience } = useSelector((state: RootState) => state.dashboard);
   const dashboardPhaseNames = audience === 'Student' ? ['Cyber Safety and Digital Responsibility', 'Digital Creativity', 'AI Awareness'] : phaseNames;
@@ -43,6 +46,13 @@ export default function TrainerEvidence() {
   const trainers = useMemo(() => trainerProfiles(), []);
   const ownTrainer = trainers.find(item => item.userId?.toLowerCase() === session?.userId.toLowerCase());
   const batches = useMemo(() => read<Batch>(BATCHES_KEY), []);
+  const traineeRegistrations = useMemo(() => read<Record<string, unknown>>('teacher-training-registrations'), []);
+  const traineeBatchReferences = useMemo(() => {
+    const userId = session?.userId.toLowerCase();
+    const ownRegistrations = traineeRegistrations.filter(row => [row.userId, row.traineeId, row.participantId, row.studentId].some(value => String(value ?? '').toLowerCase() === userId));
+    return new Set(ownRegistrations.flatMap(row => [row.batchId, row.batchCode, row.batchUniqueId].map(value => String(value ?? '').trim().toLowerCase()).filter(Boolean)));
+  }, [session?.userId, traineeRegistrations]);
+  const traineeBatches = batches.filter(item => batchIdentifiers(item).some(reference => traineeBatchReferences.has(reference.toLowerCase())));
   const projects = useMemo(() => read<Project>('teacher-training-projects'), []);
   const [records, setRecords] = useState<Evidence[]>(() => read<Evidence>(EVIDENCE_KEY).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)));
   const [apiRecords, setApiRecords] = useState<Evidence[]>([]);
@@ -76,7 +86,9 @@ export default function TrainerEvidence() {
   const [rejectReason, setRejectReason] = useState('');
   useEffect(() => { let active = true; fetch(`${import.meta.env.BASE_URL}api/trainer-evidence.json`).then(response => { if (!response.ok) throw new Error(`Training Evidence API returned ${response.status}`); return response.json() as Promise<{ items?: EvidenceApiRecord[] }>; }).then(payload => { if (active) setApiRecords((payload.items || []).map(item => ({ ...item, files: item.files.map(file => ({ ...file, data: file.data || (file.assetPath ? `${import.meta.env.BASE_URL}${file.assetPath.replace(/^\//, '')}` : '') })) }))); }).catch(error => console.error('Could not load Training Evidence API response.', error)); return () => { active = false; }; }, []);
   const allRecords = useMemo(() => [...records, ...apiRecords].filter((item, index, all) => all.findIndex(candidate => candidate.id === item.id) === index), [apiRecords, records]);
-  const visibleRecords = isTrainer ? allRecords.filter(row => row.trainerUserId?.toLowerCase() === session?.userId.toLowerCase()) : allRecords;
+  const visibleRecords = isTrainee
+    ? allRecords.filter(row => traineeBatches.some(batch => matchesBatch(row.batch, batch)))
+    : isTrainer ? allRecords.filter(row => row.trainerUserId?.toLowerCase() === session?.userId.toLowerCase()) : allRecords;
   const linkedBatchForEvidence = (row: Evidence) => batches.find(item => matchesBatch(row.batch, item));
   const evidenceProjectName = (row: Evidence) => { const linked = linkedBatchForEvidence(row); return row.projectName || projects.find(project => project.id === linked?.projectId)?.name || linked?.trainingPlanName || row.trainingPlan || 'Training Project'; };
   const projectGroups = useMemo(() => {
@@ -86,7 +98,9 @@ export default function TrainerEvidence() {
       const list = grouped[key] || (grouped[key] = []);
       if (!list.some(existing => batchKey(existing) === batchKey(item))) list.push(item);
     };
-    batches.filter(item => !isTrainer || !item.trainerCode || item.trainerCode.toLowerCase() === session?.userId.toLowerCase() || item.trainerName === ownTrainer?.name).forEach(item => {
+    batches.filter(item => isTrainee
+      ? traineeBatches.some(registeredBatch => registeredBatch.id === item.id)
+      : !isTrainer || !item.trainerCode || item.trainerCode.toLowerCase() === session?.userId.toLowerCase() || item.trainerName === ownTrainer?.name).forEach(item => {
       const name = projects.find(project => project.id === item.projectId)?.name || item.trainingPlanName || 'Training Project';
       add(name, item);
     });
@@ -97,8 +111,9 @@ export default function TrainerEvidence() {
       add(name, known || { id: `evidence-${row.id}-${index}`, batchCode: code, trainerName: row.trainer, trainingPlanName: row.trainingPlan, phase: row.phase });
     });
     return grouped;
-  }, [batches, isTrainer, ownTrainer?.name, projects, session?.userId, visibleRecords]);
+  }, [batches, isTrainer, isTrainee, ownTrainer?.name, projects, session?.userId, traineeBatches, visibleRecords]);
   const activeBatches = projectGroups[selectedProject] || [];
+  const scopedBatches = isTrainee ? traineeBatches : batches;
   const uploadProjectBatches = projectGroups[uploadProject] || [];
   const uniqueValues = (values: string[]) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const uploadLocation = (item: Batch) => {
@@ -117,11 +132,11 @@ export default function TrainerEvidence() {
   const folderFilterFields: FilterSpec[] = [
     { key: 'project', label: 'Project', type: 'select', placeholder: 'All Projects', options: Object.keys(projectGroups).map(value => ({ label: value, value })) },
     ...(!showStandalonePhaseFilter ? [{ key: 'phase', label: 'Phase', type: 'select' as const, placeholder: 'All Phases', options: phaseNames.map((value, index) => ({ label: `${index + 1}: ${value}`, value: String(index + 1) })) }] : []),
-    { key: 'state', label: 'State', type: 'select', placeholder: 'All States', options: [...new Set(batches.map(item => item.state || '').filter(Boolean))].map(value => ({ label: value, value })) },
+    { key: 'state', label: 'State', type: 'select', placeholder: 'All States', options: [...new Set(scopedBatches.map(item => item.state || '').filter(Boolean))].map(value => ({ label: value, value })) },
     { key: 'district', label: 'District', type: 'select', placeholder: folderFilters.state ? 'All Districts' : 'Select a state first', disabled: !folderFilters.state, options: [...new Set(batches.filter(item => item.state === folderFilters.state).map(item => item.district || '').filter(Boolean))].sort().map(value => ({ label: value, value })) },
     { key: 'block', label: 'Block', type: 'select', placeholder: folderFilters.district ? 'All Blocks' : 'Select a district first', disabled: !folderFilters.district, options: [...new Set(batches.filter(item => item.state === folderFilters.state && item.district === folderFilters.district).map(item => item.block || '').filter(Boolean))].sort().map(value => ({ label: value, value })) },
     { key: 'school', label: 'School', type: 'select', placeholder: folderFilters.block ? 'All Schools' : 'Select a block first', disabled: !folderFilters.block, options: [...new Set(batches.filter(item => item.state === folderFilters.state && item.district === folderFilters.district && item.block === folderFilters.block).map(item => item.schoolName || item.location || '').filter(Boolean))].sort().map(value => ({ label: value, value })) },
-    { key: 'batch', label: 'Batch', type: 'select', placeholder: 'All Batches', options: [...new Set(batches.map(item => item.batchCode || item.name || item.id))].map(value => ({ label: value, value })) },
+    { key: 'batch', label: 'Batch', type: 'select', placeholder: 'All Batches', options: [...new Set(scopedBatches.map(item => item.batchCode || item.name || item.id))].map(value => ({ label: value, value })) },
     { key: 'fromDate', label: 'From Start Date', type: 'date' },
     { key: 'toDate', label: 'To Start Date', type: 'date' },
   ];
@@ -198,7 +213,7 @@ export default function TrainerEvidence() {
   const folderProjectEntries = Object.entries(projectGroups).filter(([name, items]) => (!folderFilters.project || name === folderFilters.project) && (!effectiveFolderPhase || items.some(matchesFolderPhase)));
   const filteredActiveBatches = activeBatches.filter(item => matchesFolderPhase(item) && (!folderFilters.state || item.state === folderFilters.state) && (!folderFilters.district || item.district === folderFilters.district) && (!folderFilters.block || item.block === folderFilters.block) && (!folderFilters.school || (item.schoolName || item.location) === folderFilters.school) && (!folderFilters.batch || (item.batchCode || item.name || item.id) === folderFilters.batch) && (!folderFilters.fromDate || (item.trainingStartDate || '') >= folderFilters.fromDate) && (!folderFilters.toDate || (item.trainingStartDate || '') <= folderFilters.toDate));
 
-  if (session) return <div className="app trainer-evidence-workspace"><Sidebar activePage={isTrainer ? 'Upload Documents' : 'Uploaded Documents'} /><main className="main" id="main-content"><Topbar title="Training Evidence" /><Box sx={{ p: { xs: 1, md: 2 }, maxWidth: 1500, mx: 'auto', width: '100%' }}>
+  if (session) return <div className="app trainer-evidence-workspace"><Sidebar activePage={isTrainer ? 'Upload Documents' : isTrainee ? 'Training Evidence' : 'Uploaded Documents'} /><main className="main" id="main-content"><Topbar title={isTrainee ? 'My Training Evidence' : 'Training Evidence'} /><Box sx={{ p: { xs: 1, md: 2 }, maxWidth: 1500, mx: 'auto', width: '100%' }}>
     <Box sx={{ mb: 1, width: '100%', display: 'flex', justifyContent: 'flex-end' }}><Stack direction="row" spacing={1} alignItems="center" justifyContent="flex-end" sx={{ width: '100%', '& > button': { flex: { xs: 1, sm: 'initial' }, minWidth: 0, whiteSpace: 'nowrap' } }}>
       <Button className="filter-trigger" variant="outlined" aria-expanded={Boolean(folderFilterAnchor)} onClick={event => setFolderFilterAnchor(event.currentTarget)} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1, minHeight: 41, px: { xs: 1, sm: 1.75 }, borderRadius: 2, textTransform: 'none', fontWeight: 700 }}><span aria-hidden="true">☷</span>Filters{Object.values(folderFilters).filter(Boolean).length > 0 && <span className="filter-count visible">{Object.values(folderFilters).filter(Boolean).length}</span>}</Button>
       {isTrainer && <Button variant="contained" onClick={() => { setError(''); setSuccess(''); setFiles([]); setBatch(''); setUploadState(''); setUploadDistrict(''); setUploadBlock(''); setUploadSchool(''); setUploadProject(folderLevel === 'batches' || folderLevel === 'files' ? selectedProject : ''); setUploadOpen(true); }} sx={{ minHeight: 41, px: { xs: 1, sm: 2 }, fontSize: { xs: 11, sm: 14 }, textTransform: 'none', whiteSpace: 'nowrap' }} startIcon={<EvidenceUploadIcon />}>Upload Evidence</Button>}
@@ -230,8 +245,9 @@ export default function TrainerEvidence() {
     <Dialog open={Boolean(previewFile)} onClose={() => setPreviewFile(null)} maxWidth="md" fullWidth><DialogTitle>{previewFile?.name}</DialogTitle><DialogContent>{previewFile?.type.startsWith('image/') ? <Box component="img" src={previewFile.data} alt={previewFile.name} sx={{ maxWidth: '100%', maxHeight: '70vh', display: 'block', mx: 'auto' }} /> : previewFile?.type === 'application/pdf' ? <Box component="iframe" src={previewFile.data} title={previewFile.name} sx={{ width: '100%', height: '70vh', border: 0 }} /> : <Typography>Preview is unavailable for this file type. Download it to open in a compatible app.</Typography>}</DialogContent><DialogActions><Button onClick={() => setPreviewFile(null)}>Close</Button></DialogActions></Dialog>
   </Box><Footer /></main></div>;
 
-  return <div className="app"><Sidebar activePage={isTrainer ? 'Upload Documents' : 'Uploaded Documents'} /><main className="main" id="main-content"><Topbar title={isTrainer ? 'Training Evidence' : 'Training Evidence'} /><Box sx={{ p: { xs: 1, md: 2 }, pt: { xs: isTrainer ? 1 : 0.5, md: isTrainer ? 2 : 0.5 }, maxWidth: 1500, mx: 'auto', width: '100%' }}>
+  return <div className="app"><Sidebar activePage={isTrainer ? 'Upload Documents' : isTrainee ? 'Training Evidence' : 'Uploaded Documents'} /><main className="main" id="main-content"><Topbar title={isTrainee ? 'My Training Evidence' : 'Training Evidence'} /><Box sx={{ p: { xs: 1, md: 2 }, pt: { xs: isTrainer ? 1 : 0.5, md: isTrainer ? 2 : 0.5 }, maxWidth: 1500, mx: 'auto', width: '100%' }}>
     <Stack spacing={2}>
+      {isTrainee && <Typography color="text.secondary">Evidence for your registered training batches.</Typography>}
       {isTrainer && <Paper component="form" onSubmit={submit} elevation={0} sx={{ p: { xs: 1.25, md: 1.75 }, border: '1px solid #dce7f1', borderRadius: 2, boxShadow: '0 2px 8px rgba(23,53,83,.04)' }}>
         <Stack spacing={1.25}>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, gap: 1.25 }}>
@@ -244,7 +260,7 @@ export default function TrainerEvidence() {
           {error && <Alert severity="error">{error}</Alert>}{success && <Alert severity="success">{success}</Alert>}<Box><Button type="submit" size="small" variant="contained">Submit for review</Button></Box>
         </Stack>
       </Paper>}
-      {!isTrainer && <><Box className="report-app"><Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', px: { xs: 1, md: 2 }, mb: 1 }}><button type="button" className="filter-trigger" aria-expanded={Boolean(filterAnchor)} onClick={event => setFilterAnchor(event.currentTarget)}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/><circle cx="8" cy="6" r="2" fill="white" stroke="currentColor" strokeWidth="1.8"/><circle cx="15" cy="12" r="2" fill="white" stroke="currentColor" strokeWidth="1.8"/></svg>Filters{Object.values(filters).filter(Boolean).length > 0 && <span className="filter-count visible">{Object.values(filters).filter(Boolean).length}</span>}</button></Box><Popover disablePortal open={Boolean(filterAnchor)} anchorEl={filterAnchor} onClose={() => setFilterAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }} transformOrigin={{ vertical: 'top', horizontal: 'left' }}><Box className="dashboard-filter-popup" sx={{ width: { xs: 'calc(100vw - 24px)', sm: 980 }, maxWidth: 'calc(100vw - 24px)', p: 1 }}><ReportFilterPanel fields={filterFields} values={filters as ReportFilters} onChange={changeEvidenceFilter} onClear={() => setFilters({ plan: '', batch: '', state: '', district: '', block: '', school: '', trainer: '', fromDate: '', toDate: '', status: '' })} onClose={() => setFilterAnchor(null)} dashboardStyle /></Box></Popover></Box>{phaseDropdown}{evidenceFilterBreadcrumb}</>}
+      {isReviewer && <><Box className="report-app"><Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', px: { xs: 1, md: 2 }, mb: 1 }}><button type="button" className="filter-trigger" aria-expanded={Boolean(filterAnchor)} onClick={event => setFilterAnchor(event.currentTarget)}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/><circle cx="8" cy="6" r="2" fill="white" stroke="currentColor" strokeWidth="1.8"/><circle cx="15" cy="12" r="2" fill="white" stroke="currentColor" strokeWidth="1.8"/></svg>Filters{Object.values(filters).filter(Boolean).length > 0 && <span className="filter-count visible">{Object.values(filters).filter(Boolean).length}</span>}</button></Box><Popover disablePortal open={Boolean(filterAnchor)} anchorEl={filterAnchor} onClose={() => setFilterAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }} transformOrigin={{ vertical: 'top', horizontal: 'left' }}><Box className="dashboard-filter-popup" sx={{ width: { xs: 'calc(100vw - 24px)', sm: 980 }, maxWidth: 'calc(100vw - 24px)', p: 1 }}><ReportFilterPanel fields={filterFields} values={filters as ReportFilters} onChange={changeEvidenceFilter} onClear={() => setFilters({ plan: '', batch: '', state: '', district: '', block: '', school: '', trainer: '', fromDate: '', toDate: '', status: '' })} onClose={() => setFilterAnchor(null)} dashboardStyle /></Box></Popover></Box>{phaseDropdown}{evidenceFilterBreadcrumb}</>}
       <Paper elevation={0} sx={{ border: '1px solid #e3ebf3', borderRadius: 2, overflow: 'hidden' }}><Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 2 }}><Box><Typography variant="h6" fontWeight={750}>{isTrainer ? 'My submissions' : 'Submitted evidence'}</Typography>{isTrainer && <Typography variant="body2" color="text.secondary">Track review status for files you submitted.</Typography>}</Box><Chip label={`${filteredRecords.length} submission${filteredRecords.length === 1 ? '' : 's'}`} /></Stack>
         {filteredRecords.length ? <TableContainer sx={{ width: '100%', overflowX: 'auto' }}><Table size="small" sx={{ tableLayout: 'fixed', minWidth: 1250 }}><TableHead><TableRow><TableCell sx={{ width: 180, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>Trainer / batch</TableCell><TableCell sx={{ width: 115, whiteSpace: 'normal' }}>School UDISE</TableCell><TableCell sx={{ width: 180, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>School Name</TableCell><TableCell sx={{ width: 170, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>Location</TableCell><TableCell sx={{ width: 125, whiteSpace: 'normal' }}>Training date</TableCell><TableCell sx={{ width: 245, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>Evidence files</TableCell><TableCell sx={{ width: 145, whiteSpace: 'normal' }}>Submitted by</TableCell></TableRow></TableHead><TableBody>{filteredRecords.map(record => { const linkedBatch = batches.find(item => record.batch.startsWith(item.batchCode || item.id)); const school = kgbvSchools.find(item => item.udise === linkedBatch?.schoolUdiseVenue || item.school === linkedBatch?.location); const udise = linkedBatch?.schoolUdiseVenue || school?.udise || ''; const schoolName = linkedBatch?.schoolName || school?.school || linkedBatch?.location || ''; const location = [linkedBatch?.block || school?.block || record.block, linkedBatch?.district || school?.district || record.district, linkedBatch?.state || school?.state || record.state].filter(Boolean).join(', '); return <TableRow key={record.id}><TableCell sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}><Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{record.trainer}</Typography><Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{record.batch}</Typography></TableCell><TableCell sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{udise || '—'}</TableCell><TableCell sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{schoolName || '—'}</TableCell><TableCell sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{location || '—'}</TableCell><TableCell sx={{ whiteSpace: 'normal' }}>{formatDate(record.date)}</TableCell><TableCell sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}><Stack spacing={.5}>{record.files.map(file => <Button key={file.name} size="small" onClick={() => download(file)} sx={{ justifyContent: 'flex-start', textAlign: 'left', textTransform: 'none', whiteSpace: 'normal', overflowWrap: 'anywhere', lineHeight: 1.35, px: .5 }}>{file.name} · {formatSize(file.size)}</Button>)}</Stack></TableCell><TableCell sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{record.submittedBy}<Typography variant="caption" display="block" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{new Date(record.submittedAt).toLocaleString()}</Typography></TableCell></TableRow>; })}</TableBody></Table></TableContainer> : <Typography color="text.secondary" sx={{ px: 2, pb: 2 }}>No trainer evidence matches these filters.</Typography>}
       </Paper>
