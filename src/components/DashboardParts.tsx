@@ -74,7 +74,7 @@ export function Sidebar({ activePage = 'Dashboard' }: { activePage?: AppPage }) 
       item.setAttribute('title', label);
       if (item.matches('a.side-link')) item.setAttribute('aria-label', label);
     }
-    const href = item.querySelector<HTMLAnchorElement>('a')?.getAttribute('href');
+    const href = item.matches('a') ? item.getAttribute('href') : item.querySelector<HTMLAnchorElement>('a')?.getAttribute('href');
     const menu = href === '#/upload-documents' ? 'upload-documents' : href === '#/trainer-evidence' ? 'trainer-evidence' : menuByLabel[label];
     if (menu && !canAccessMenu(role, menu)) item.remove();
   });

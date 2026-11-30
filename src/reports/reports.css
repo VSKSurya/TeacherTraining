@@ -24,3 +24,5 @@
 .report-app .batch-performance-sort-toggle button:focus-visible{outline:2px solid #1683d4;outline-offset:2px}
 @media(max-width:620px){.report-app .batch-performance-sort-toggle button{padding:0 6px;font-size:9px}}
 @media(max-width:620px){.report-app .summary-sort-direction button{padding:0 6px;font-size:9px}}
+
+.report-app .batch-register-filter-popup .filter:last-child{grid-column:span 1}
