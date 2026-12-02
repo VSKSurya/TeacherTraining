@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, Chip, MenuItem, Paper, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Box, Button, Chip, IconButton, Menu, MenuItem, Paper, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { Footer, Sidebar, Topbar } from './DashboardParts';
 import { getSession } from '../auth';
 import { formatDate, formatDateTime } from '../dateFormat';
 import { batchMatchesRecord } from '../batchCodes';
+import { readExcelFirstSheet } from '../excelUpload';
 import { ReportFilterPanel, type FilterSpec, type ReportFilters } from '../reports/ReportComponents';
 import { downloadExcelWorkbook } from '../reports/exportExcel';
 
@@ -53,10 +54,12 @@ export default function Attendance() {
   const [records, setRecords] = useState<Mark[]>(() => readRows<Mark>(ATTENDANCE_KEY));
   const [exclusions, setExclusions] = useState<Row[]>(() => readRows<Row>(EXCLUSIONS_KEY));
   const [audit, setAudit] = useState<Audit[]>(() => readRows<Audit>(AUDIT_KEY));
-  const [selectedProject, setSelectedProject] = useState('');
   const [selectedBatch, setSelectedBatch] = useState('');
   const [selectedDate, setSelectedDate] = useState('');
   const [filterAnchor, setFilterAnchor] = useState<HTMLElement | null>(null);
+  const [actionAnchor, setActionAnchor] = useState<HTMLElement | null>(null);
+  const [actionBatchId, setActionBatchId] = useState('');
+  const uploadInputRef = useRef<HTMLInputElement>(null);
   const [filters, setFilters] = useState<ReportFilters>({ query: '', project: '', phase: '', state: '', district: '', school: '', plan: '', trainer: '', from: '', to: '', status: '' });
   const [draft, setDraft] = useState<Record<string, 'Present' | 'Absent'>>({});
   const [reason, setReason] = useState('');
@@ -74,28 +77,39 @@ export default function Attendance() {
   const globalAdmin = role === 'schoolnet-super-admin';
   const authorizedProjects = projects.filter(project => globalAdmin || (project.assignedUsers ?? []).includes(session?.userId ?? ''));
   const projectOptions = role === 'trainer' ? projects.filter(project => batches.some(batch => batch.projectId === project.id && text(batch.trainerCode).toLowerCase() === session?.userId.toLowerCase())) : authorizedProjects;
-  const projectId = selectedProject || (projectOptions.length === 1 ? projectOptions[0].id : '');
-  const projectBatches = batches.filter(batch => batch.projectId === projectId && (role !== 'trainer' || text(batch.trainerCode).toLowerCase() === session?.userId.toLowerCase()));
-  const filterOptions = (key: string, label: (batch: Batch) => string) => [...new Set(projectBatches.map(label).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map(value => ({ label: value, value: key === 'plan' ? value : value }));
+  const projectBatches = batches.filter(batch => projectOptions.some(project => project.id === batch.projectId) && (role !== 'trainer' || text(batch.trainerCode).toLowerCase() === session?.userId.toLowerCase()));
+  const filterBatches = projectBatches.filter(batch => !filters.project || batch.projectId === filters.project);
+  const batchIdOptions = filterBatches.map(batch => {
+    const batchId = text(batch.batchCode || batch.name || batch.uniqueId || batch.id);
+    return { label: batchId, value: batch.id };
+  }).filter(option => option.value).sort((a, b) => a.label.localeCompare(b.label));
+  const filterOptions = (key: string, label: (batch: Batch) => string) => [...new Set(filterBatches.map(label).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map(value => ({ label: value, value: key === 'plan' ? value : value }));
   const filterFields: FilterSpec[] = [
-    { key: 'query', label: 'Batch ID', type: 'search', placeholder: 'Search batch ID' },
     { key: 'project', label: 'Project', type: 'select', placeholder: 'All projects', options: projectOptions.map(item => ({ label: item.name, value: item.id })) },
+    { key: 'query', label: 'Batch ID', type: 'searchable-select', placeholder: 'Search batch ID', options: batchIdOptions, disabled: !filterBatches.length },
     { key: 'phase', label: 'Phase', type: 'select', placeholder: 'All phases', options: filterOptions('phase', item => text(item.phaseName ?? item.phase) || text(item.phaseId)) },
     { key: 'state', label: 'State', type: 'select', placeholder: 'All states', options: filterOptions('state', item => text(item.state)) },
     { key: 'district', label: 'District', type: 'select', placeholder: filters.state ? 'All districts' : 'Select a state first', disabled: !filters.state, options: filterOptions('district', item => filters.state && text(item.state) === filters.state ? text(item.district) : '') },
-    { key: 'school', label: 'School / UDISE', type: 'select', placeholder: filters.district ? 'All schools' : 'Select a district first', disabled: !filters.district, options: projectBatches.filter(item => text(item.state) === filters.state && text(item.district) === filters.district).map(item => { const value = text(item.schoolUdiseVenue ?? item.venueUdise ?? item.udise); return { label: `${text(item.schoolName ?? item.location ?? item.name)} · ${value}`, value }; }).filter(item => item.value) },
+    { key: 'school', label: 'School / UDISE', type: 'select', placeholder: filters.district ? 'All schools' : 'Select a district first', disabled: !filters.district, options: filterBatches.filter(item => text(item.state) === filters.state && text(item.district) === filters.district).map(item => { const value = text(item.schoolUdiseVenue ?? item.venueUdise ?? item.udise); return { label: `${text(item.schoolName ?? item.location ?? item.name)} · ${value}`, value }; }).filter(item => item.value) },
     { key: 'plan', label: 'Training Plan', type: 'select', placeholder: 'All training plans', options: filterOptions('plan', item => text(item.trainingPlanName ?? item.planName ?? item.trainingPlanCode)) },
     { key: 'trainer', label: 'Trainer Name', type: 'select', placeholder: 'All trainers', options: filterOptions('trainer', item => text(item.trainerName ?? item.trainerCode)) },
     { key: 'from', label: 'From Start Date', type: 'date' }, { key: 'to', label: 'To Start Date', type: 'date' },
     { key: 'status', label: 'Status', type: 'select', placeholder: 'All statuses', options: filterOptions('status', item => text(item.status) || 'Scheduled') },
   ];
-  const filteredBatches = projectBatches.filter(item => {
+  const filteredBatches = filterBatches.filter(item => {
     const query = filters.query.trim().toLowerCase();
     const batchId = `${text(item.batchCode)} ${text(item.uniqueId)} ${text(item.name)} ${item.id}`.toLowerCase();
     const start = text(item.trainingStartDate).slice(0, 10);
-    return (!query || batchId.includes(query)) && (!filters.project || item.projectId === filters.project) && (!filters.phase || text(item.phaseName ?? item.phase ?? item.phaseId) === filters.phase) && (!filters.state || text(item.state) === filters.state) && (!filters.district || text(item.district) === filters.district) && (!filters.school || text(item.schoolUdiseVenue ?? item.venueUdise ?? item.udise) === filters.school) && (!filters.plan || text(item.trainingPlanName ?? item.planName ?? item.trainingPlanCode) === filters.plan) && (!filters.trainer || text(item.trainerName ?? item.trainerCode) === filters.trainer) && (!filters.from || start >= filters.from) && (!filters.to || start <= filters.to) && (!filters.status || (text(item.status) || 'Scheduled') === filters.status);
+    return (!query || batchId.includes(query)) && (!filters.phase || text(item.phaseName ?? item.phase ?? item.phaseId) === filters.phase) && (!filters.state || text(item.state) === filters.state) && (!filters.district || text(item.district) === filters.district) && (!filters.school || text(item.schoolUdiseVenue ?? item.venueUdise ?? item.udise) === filters.school) && (!filters.plan || text(item.trainingPlanName ?? item.planName ?? item.trainingPlanCode) === filters.plan) && (!filters.trainer || text(item.trainerName ?? item.trainerCode) === filters.trainer) && (!filters.from || start >= filters.from) && (!filters.to || start <= filters.to) && (!filters.status || (text(item.status) || 'Scheduled') === filters.status);
   });
-  const changeFilter = (key: string, value: string) => setFilters(current => ({ ...current, [key]: value, ...(key === 'state' ? { district: '', school: '' } : {}), ...(key === 'district' ? { school: '' } : {}) }));
+  const changeFilter = (key: string, value: string) => {
+    if (key === 'project') {
+      setSelectedBatch('');
+      setSelectedDate('');
+      setDraft({});
+    }
+    setFilters(current => ({ ...current, [key]: value, ...(key === 'project' ? { query: '' } : {}), ...(key === 'state' ? { district: '', school: '' } : {}), ...(key === 'district' ? { school: '' } : {}) }));
+  };
   const clearFilters = () => setFilters({ query: '', project: '', phase: '', state: '', district: '', school: '', plan: '', trainer: '', from: '', to: '', status: '' });
   const downloadBatchAttendance = async (target: Batch) => {
     const trainingDays = datesFor(target);
@@ -111,6 +125,7 @@ export default function Attendance() {
     await downloadExcelWorkbook(`attendance-${safeBatchId}.xlsx`, 'Attendance', headers, traineeRows);
   };
   const batch = projectBatches.find(item => item.id === selectedBatch) ?? null;
+  const actionBatch = projectBatches.find(item => item.id === actionBatchId) ?? null;
   const trainingDates = batch ? datesFor(batch) : [];
   const trainees = useMemo(() => {
     if (!batch) return [];
@@ -131,6 +146,106 @@ export default function Attendance() {
   const missingCount = Math.max(0, trainees.length - completedCount - excludedCount);
   const presentCount = savedForDate.filter(row => row.status.toLowerCase() === 'present' && !excludedIds.has(row.traineeId)).length;
   const absentCount = savedForDate.filter(row => row.status.toLowerCase() === 'absent' && !excludedIds.has(row.traineeId)).length;
+
+  async function uploadAttendanceWorkbook(file: File, target: Batch) {
+    setNotice('');
+    try {
+      if (!file.name.toLowerCase().endsWith('.xlsx')) throw new Error('Choose an .xlsx attendance workbook downloaded from this batch.');
+      if (!canMarkBatch(target)) throw new Error('You are not authorized to upload attendance for this batch.');
+      const { headers, rows } = await readExcelFirstSheet(file);
+      const column = (name: string) => headers.findIndex(header => header.trim().toLowerCase() === name.toLowerCase());
+      const batchColumn = column('Batch_ID');
+      const startColumn = column('Training_Start_Date');
+      const traineeColumn = column('Trainee_ID');
+      if (batchColumn < 0 || startColumn < 0 || traineeColumn < 0) throw new Error('Workbook columns do not match the downloaded attendance format. Download a fresh workbook and try again.');
+      const expectedBatchCode = text(target.batchCode || target.name || target.id).trim();
+      const expectedStartDate = text(target.trainingStartDate).slice(0, 10);
+      const dates = datesFor(target);
+      const dateColumns = headers.map((header, index) => {
+        const match = header.match(/^Day\s+\d+\s+\((\d{4}-\d{2}-\d{2})\)$/i);
+        return match ? { date: match[1], index } : null;
+      }).filter((item): item is { date: string; index: number } => Boolean(item));
+      if (!dates.every(date => dateColumns.some(column => column.date === date))) throw new Error('Workbook training-date columns do not match this batch. Download a fresh workbook and try again.');
+      const roster = registrations.filter(row => batchMatchesRecord(target, row) && (row.approved === true || ['approved', 'confirmed', 'enrolled'].includes(text(row.status ?? row.registrationStatus ?? row.approvalStatus).toLowerCase())));
+      const rosterById = new Map<string, Trainee>();
+      roster.forEach(row => { const id = idFor(row); if (id && !rosterById.has(id)) rosterById.set(id, row); });
+      if (!rows.length) throw new Error('The workbook has no trainee rows.');
+      const importedIds = new Set<string>();
+      const importedMarks: Array<{ traineeId: string; traineeName: string; date: string; status: 'Present' | 'Absent' }> = [];
+      const errors: string[] = [];
+      const today = businessDateNow();
+      const approvedExclusions = new Set(exclusions.filter(item => text(item.batchId) === target.id && item.approved === true).map(item => `${text(item.traineeId)}|${text(item.trainingDate).slice(0, 10)}`));
+      for (const row of rows) {
+        const line = row.rowNumber;
+        const values = row.values;
+        const batchCode = text(values[batchColumn]).trim();
+        const startDate = text(values[startColumn]).trim().slice(0, 10);
+        const traineeId = text(values[traineeColumn]).trim();
+        const trainee = rosterById.get(traineeId);
+        if (batchCode.toLowerCase() !== expectedBatchCode.toLowerCase() || startDate !== expectedStartDate) errors.push(`Row ${line}: batch ID or training start date does not match this batch.`);
+        if (!trainee) { errors.push(`Row ${line}: trainee ID “${traineeId || '(blank)'}” is not in this batch's active roster.`); continue; }
+        if (importedIds.has(traineeId)) errors.push(`Row ${line}: trainee ID “${traineeId}” appears more than once.`);
+        importedIds.add(traineeId);
+        for (const date of dates) {
+          const dateColumn = dateColumns.find(item => item.date === date);
+          if (!dateColumn) continue;
+          const raw = text(values[dateColumn.index]).trim().toUpperCase();
+          if (date > today) {
+            if (raw) errors.push(`Row ${line}: future training date ${date} cannot be uploaded.`);
+            continue;
+          }
+          if (approvedExclusions.has(`${traineeId}|${date}`)) {
+            if (raw) errors.push(`Row ${line}: trainee ${traineeId} is excluded on ${date}; leave that cell blank.`);
+            continue;
+          }
+          const status = raw === 'P' || raw === 'PRESENT' ? 'Present' : raw === 'A' || raw === 'ABSENT' ? 'Absent' : null;
+          if (!status) { errors.push(`Row ${line}: enter P or A for ${date}.`); continue; }
+          importedMarks.push({ traineeId, traineeName: nameFor(trainee), date, status });
+        }
+      }
+      for (const traineeId of rosterById.keys()) if (!importedIds.has(traineeId)) errors.push(`Trainee ID “${traineeId}” is missing from the workbook.`);
+      if (errors.length) throw new Error(errors.slice(0, 8).join(' ') + (errors.length > 8 ? ` And ${errors.length - 8} more issue(s).` : ''));
+      if (!importedMarks.length) throw new Error('No past training dates have attendance values to import.');
+
+      const pendingAmendments = importedMarks.filter(mark => {
+        const existing = records.find(record => record.batchId === target.id && record.trainingDate === mark.date && record.traineeId === mark.traineeId);
+        return existing && existing.status !== mark.status;
+      });
+      if (pendingAmendments.length && !schoolnetAdmin) throw new Error('The workbook changes saved attendance. Only a Schoolnet Admin can amend saved marks.');
+      let amendmentReason = '';
+      if (pendingAmendments.length) {
+        amendmentReason = window.prompt(`The workbook changes ${pendingAmendments.length} saved attendance mark(s). Enter a reason for the audit history:`)?.trim() ?? '';
+        if (!amendmentReason) throw new Error('Upload cancelled. An amendment reason is required to change saved attendance.');
+      }
+
+      const now = new Date().toISOString();
+      const nextRecords = [...records];
+      const nextAudit = [...audit];
+      let added = 0;
+      let amended = 0;
+      let unchanged = 0;
+      for (const mark of importedMarks) {
+        const index = nextRecords.findIndex(record => record.batchId === target.id && record.trainingDate === mark.date && record.traineeId === mark.traineeId);
+        const previous = index >= 0 ? nextRecords[index] : undefined;
+        if (previous?.status === mark.status) { unchanged++; continue; }
+        if (previous) {
+          nextRecords[index] = { ...previous, status: mark.status, updatedBy: session?.userId, updatedAt: now };
+          amended++;
+        } else {
+          nextRecords.push({ id: crypto.randomUUID(), projectId: target.projectId ?? '', batchId: target.id, batchCode: expectedBatchCode, trainingDate: mark.date, traineeId: mark.traineeId, traineeName: mark.traineeName, status: mark.status, markedBy: session?.userId ?? '', markedAt: now });
+          added++;
+        }
+        nextAudit.push({ id: crypto.randomUUID(), entity: 'attendance', action: previous ? 'amend' : 'mark', projectId: target.projectId ?? '', batchId: target.id, trainingDate: mark.date, traineeId: mark.traineeId, originalValue: previous?.status, revisedValue: mark.status, previousStatus: previous?.status, newStatus: mark.status, reason: previous ? amendmentReason : undefined, changedBy: session?.userId ?? '', changedAt: now });
+      }
+      localStorage.setItem(ATTENDANCE_KEY, JSON.stringify(nextRecords));
+      localStorage.setItem(AUDIT_KEY, JSON.stringify(nextAudit));
+      setRecords(nextRecords);
+      setAudit(nextAudit);
+      setNotice(`Attendance saved from upload: ${added} added, ${amended} amended, ${unchanged} unchanged.`);
+    } catch (error) {
+      setNotice(`Upload failed: ${error instanceof Error ? error.message : 'Unable to read this workbook.'}`);
+    }
+  }
 
   function approveExclusion() {
     if (!session || !batch || !selectedDate || !canApproveExclusion || !exclusionReason.trim()) return;
@@ -154,8 +269,15 @@ export default function Attendance() {
     setNotice('Approved attendance exclusion revoked. This trainee-day is expected again.');
   }
 
-  function changeProject(value: string) { setSelectedProject(value); setSelectedBatch(''); setSelectedDate(''); setDraft({}); setNotice(''); }
-  function changeBatch(value: string) { setSelectedBatch(value); setSelectedDate(''); setDraft({}); setReason(''); setNotice(''); }
+  function changeBatch(value: string) {
+    setSelectedBatch(value);
+    setSelectedDate('');
+    setDraft({});
+    setReason('');
+    setNotice('');
+    const selected = projectBatches.find(item => item.id === value);
+    if (selected) changeFilter('query', selected.id);
+  }
   function changeDate(value: string) {
     if (value > businessDateNow()) { setNotice(`Future attendance is not allowed. Today's business date is ${fmtDate(businessDateNow())} (${BUSINESS_TIME_ZONE}).`); return; }
     setSelectedDate(value); setReason(''); setNotice('');
@@ -181,9 +303,9 @@ export default function Attendance() {
       if (previous && !schoolnetAdmin) continue;
       const mark: Mark = previous
         ? { ...previous, status: nextStatus, updatedBy: session.userId, updatedAt: timestamp }
-        : { id: crypto.randomUUID(), projectId, batchId: batch.id, batchCode: batch.batchCode ?? batch.name ?? batch.id, trainingDate: selectedDate, traineeId: trainee.id, traineeName: trainee.name, status: nextStatus, markedBy: session.userId, markedAt: timestamp };
+        : { id: crypto.randomUUID(), projectId: batch.projectId ?? '', batchId: batch.id, batchCode: batch.batchCode ?? batch.name ?? batch.id, trainingDate: selectedDate, traineeId: trainee.id, traineeName: trainee.name, status: nextStatus, markedBy: session.userId, markedAt: timestamp };
       if (index >= 0) nextRecords[index] = mark; else nextRecords.push(mark);
-      nextAudit.push({ id: crypto.randomUUID(), entity: 'attendance', action: previous ? 'amend' : 'mark', projectId, batchId: batch.id, trainingDate: selectedDate, traineeId: trainee.id, originalValue: previous?.status, revisedValue: nextStatus, previousStatus: previous?.status, newStatus: nextStatus, reason: previous ? reason.trim() : undefined, changedBy: session.userId, changedAt: timestamp });
+      nextAudit.push({ id: crypto.randomUUID(), entity: 'attendance', action: previous ? 'amend' : 'mark', projectId: batch.projectId ?? '', batchId: batch.id, trainingDate: selectedDate, traineeId: trainee.id, originalValue: previous?.status, revisedValue: nextStatus, previousStatus: previous?.status, newStatus: nextStatus, reason: previous ? reason.trim() : undefined, changedBy: session.userId, changedAt: timestamp });
     }
     localStorage.setItem(ATTENDANCE_KEY, JSON.stringify(nextRecords));
     localStorage.setItem(AUDIT_KEY, JSON.stringify(nextAudit));
@@ -193,22 +315,24 @@ export default function Attendance() {
 
   return <div className="app"><Sidebar activePage="Attendance" /><main className="main"><Topbar title="Attendance" description="Record and review attendance for each trainee and training date." />
     <Box sx={{ width: '100%', maxWidth: 1440, minWidth: 0, mx: 'auto', pb: 3, boxSizing: 'border-box' }}>
-      <Paper elevation={0} sx={{ p: { xs: 2, md: 2.5 }, border: '1px solid #e3ebf3', borderRadius: 2, mb: 2 }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems="stretch">
-          {projectOptions.length > 1 && <TextField select label="Project" value={projectId} onChange={event => changeProject(event.target.value)} fullWidth><MenuItem value="">Select a project</MenuItem>{projectOptions.map(item => <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>)}</TextField>}
-          <TextField select label="Batch" value={selectedBatch} onChange={event => changeBatch(event.target.value)} fullWidth disabled={!projectId}><MenuItem value="">Select a batch</MenuItem>{projectBatches.map(item => <MenuItem key={item.id} value={item.id}>{item.batchCode || item.name || item.id}</MenuItem>)}</TextField>
-          <TextField select label="Training date" value={selectedDate} onChange={event => changeDate(event.target.value)} fullWidth disabled={!batch} helperText={`Attendance dates through ${fmtDate(businessToday)} · ${BUSINESS_TIME_ZONE}`}><MenuItem value="">Select a training date</MenuItem>{trainingDates.map(date => <MenuItem key={date} value={date} disabled={date > businessToday}>{fmtDate(date)}{date > businessToday ? ' (Future date)' : ''}</MenuItem>)}</TextField>
-        </Stack>
-        {!projectOptions.length && <Alert severity="info" sx={{ mt: 2 }}>No project or batch is assigned to your account. Ask an administrator to assign your access.</Alert>}
-        {batch && trainingDates.length === 0 && <Alert severity="warning" sx={{ mt: 2 }}>This batch has no scheduled training dates. Add training dates to the batch before recording attendance.</Alert>}
-        {batch && !canEnter && <Alert severity="error" sx={{ mt: 2 }}>You are not authorized to mark attendance for this batch. Only its assigned trainer or an authorized project user may record attendance.</Alert>}
-      </Paper>
       <Paper elevation={0} sx={{ p: { xs: 1.5, md: 2 }, border: '1px solid #e3ebf3', borderRadius: 2, mb: 2 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 1.5 }}><Box><Typography variant="h6" fontWeight={750}>Batch Register</Typography><Typography variant="body2" color="text.secondary">Select a batch to view or record its attendance.</Typography></Box><Stack direction="row" spacing={1} alignItems="center"><Chip size="small" label={`${filteredBatches.length} batch${filteredBatches.length === 1 ? '' : 'es'}`} /><button type="button" className="filter-trigger" aria-expanded={Boolean(filterAnchor)} onClick={event => setFilterAnchor(event.currentTarget)}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/><circle cx="8" cy="6" r="2" fill="white" stroke="currentColor" strokeWidth="1.8"/><circle cx="15" cy="12" r="2" fill="white" stroke="currentColor" strokeWidth="1.8"/></svg>Filters{Object.values(filters).filter(Boolean).length > 0 && <span className="filter-count visible">{Object.values(filters).filter(Boolean).length}</span>}</button></Stack></Box>
         <Popover disablePortal open={Boolean(filterAnchor)} anchorEl={filterAnchor} onClose={() => setFilterAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}><Box className="report-app"><Box className="dashboard-filter-popup" sx={{ width: { xs: 'calc(100vw - 24px)', sm: 980 }, maxWidth: 'calc(100vw - 24px)', p: 1 }}><ReportFilterPanel fields={filterFields} values={filters} onChange={changeFilter} onClear={clearFilters} onClose={() => setFilterAnchor(null)} dashboardStyle /></Box></Box></Popover>
-        {filteredBatches.length ? <><Box sx={{ display: { xs: 'grid', md: 'none' }, gap: 1 }}>{filteredBatches.map(item => <Paper key={item.id} elevation={0} sx={{ p: 1.25, border: '1px solid #e8eef4', borderRadius: 1.5 }}><Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}><Typography variant="subtitle2" fontWeight={750} sx={{ overflowWrap: 'anywhere' }}>{item.batchCode || item.name || item.id}</Typography><Button size="small" variant={selectedBatch === item.id ? 'contained' : 'outlined'} onClick={() => changeBatch(item.id)}>{selectedBatch === item.id ? 'Selected' : 'Select'}</Button></Box><Typography variant="caption" color="text.secondary" display="block" sx={{ mt: .5, overflowWrap: 'anywhere' }}>{projects.find(project => project.id === item.projectId)?.name || '—'} · {text(item.trainingPlanName ?? item.planName ?? item.trainingPlanCode) || '—'}</Typography><Typography variant="body2" sx={{ mt: .5, overflowWrap: 'anywhere' }}>{venueDetails(item)}</Typography><Typography variant="caption" color="text.secondary" display="block" sx={{ overflowWrap: 'anywhere' }}>{datesFor(item).map(fmtDate).join(', ') || '—'}</Typography><Chip size="small" sx={{ mt: .75 }} label={text(item.status) || 'Scheduled'} /></Paper>)}</Box><TableContainer sx={{ display: { xs: 'none', md: 'block' }, width: '100%', maxWidth: '100%', overflowX: 'auto', maxHeight: 420, border: '1px solid #e8eef4', borderRadius: 1 }}><Table stickyHeader size="small" sx={{ minWidth: 950, tableLayout: 'auto', '& .MuiTableCell-root': { whiteSpace: 'normal', overflowWrap: 'anywhere', wordBreak: 'break-word', verticalAlign: 'top' } }}><TableHead><TableRow>{['Batch ID', 'Project', 'Training Plan', 'Venue', 'Training Dates', 'Trainer', 'Status', 'Action'].map(label => <TableCell key={label} sx={{ fontWeight: 750, bgcolor: '#f6f9fc' }}>{label}</TableCell>)}</TableRow></TableHead><TableBody>{filteredBatches.map(item => <TableRow key={item.id} hover selected={selectedBatch === item.id} onClick={() => changeBatch(item.id)} sx={{ cursor: 'pointer' }}><TableCell sx={{ fontWeight: 700 }}>{item.batchCode || item.name || item.id}</TableCell><TableCell>{projects.find(project => project.id === item.projectId)?.name || '—'}</TableCell><TableCell>{text(item.trainingPlanName ?? item.planName ?? item.trainingPlanCode) || '—'}</TableCell><TableCell sx={{ minWidth: 160 }}>{venueDetails(item)}</TableCell><TableCell>{datesFor(item).map(fmtDate).join(', ') || '—'}</TableCell><TableCell>{text(item.trainerName ?? item.trainerCode) || '—'}</TableCell><TableCell>{text(item.status) || 'Scheduled'}</TableCell><TableCell sx={{ whiteSpace: 'nowrap' }}><Button size="small" variant="outlined" sx={{ textTransform: 'none', whiteSpace: 'nowrap' }} startIcon={<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13l3 5m0-5-3 5m6-2h3"/></svg>} onClick={event => { event.stopPropagation(); void downloadBatchAttendance(item); }}>Download</Button></TableCell></TableRow>)}</TableBody></Table></TableContainer></> : projectBatches.length ? <Alert severity="info">No batches match the selected filters.</Alert> : <Alert severity="info">{projectId ? 'No batches are available for the selected project.' : 'Select a project to view its batches.'}</Alert>}
+        {filteredBatches.length ? <><Box sx={{ display: { xs: 'grid', md: 'none' }, gap: 1 }}>{filteredBatches.map(item => <Paper key={item.id} elevation={0} sx={{ p: 1.25, border: '1px solid #e8eef4', borderRadius: 1.5 }}><Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}><Typography variant="subtitle2" fontWeight={750} sx={{ overflowWrap: 'anywhere' }}>{item.batchCode || item.name || item.id}</Typography><Button size="small" variant={selectedBatch === item.id ? 'contained' : 'outlined'} onClick={() => changeBatch(item.id)}>{selectedBatch === item.id ? 'Selected' : 'Select'}</Button></Box><Typography variant="caption" color="text.secondary" display="block" sx={{ mt: .5, overflowWrap: 'anywhere' }}>{projects.find(project => project.id === item.projectId)?.name || '—'} · {text(item.trainingPlanName ?? item.planName ?? item.trainingPlanCode) || '—'}</Typography><Typography variant="body2" sx={{ mt: .5, overflowWrap: 'anywhere' }}>{venueDetails(item)}</Typography><Typography variant="caption" color="text.secondary" display="block" sx={{ overflowWrap: 'anywhere' }}>{datesFor(item).map(fmtDate).join(', ') || '—'}</Typography><Chip size="small" sx={{ mt: .75 }} label={text(item.status) || 'Scheduled'} /></Paper>)}</Box><TableContainer sx={{ display: { xs: 'none', md: 'block' }, width: '100%', maxWidth: '100%', overflowX: 'auto', maxHeight: 420, border: '1px solid #e8eef4', borderRadius: 1 }}><Table stickyHeader size="small" sx={{ minWidth: 950, tableLayout: 'auto', '& .MuiTableCell-root': { whiteSpace: 'normal', overflowWrap: 'anywhere', wordBreak: 'break-word', verticalAlign: 'top' } }}><TableHead><TableRow>{['Batch ID', 'Project', 'Training Plan', 'Venue', 'Training Dates', 'Trainer', 'Status', 'Action'].map(label => <TableCell key={label} sx={{ fontWeight: 750, bgcolor: '#f6f9fc' }}>{label}</TableCell>)}</TableRow></TableHead><TableBody>{filteredBatches.map(item => <TableRow key={item.id} hover selected={selectedBatch === item.id} onClick={() => changeBatch(item.id)} sx={{ cursor: 'pointer' }}><TableCell sx={{ fontWeight: 700 }}>{item.batchCode || item.name || item.id}</TableCell><TableCell>{projects.find(project => project.id === item.projectId)?.name || '—'}</TableCell><TableCell>{text(item.trainingPlanName ?? item.planName ?? item.trainingPlanCode) || '—'}</TableCell><TableCell sx={{ minWidth: 160 }}>{venueDetails(item)}</TableCell><TableCell>{datesFor(item).map(fmtDate).join(', ') || '—'}</TableCell><TableCell>{text(item.trainerName ?? item.trainerCode) || '—'}</TableCell><TableCell>{text(item.status) || 'Scheduled'}</TableCell><TableCell align="right"><IconButton size="small" title="Batch actions" aria-label={`Actions for ${item.batchCode || item.name || item.id}`} aria-haspopup="menu" aria-expanded={actionBatchId === item.id && Boolean(actionAnchor)} onClick={event => { event.stopPropagation(); setActionBatchId(item.id); setActionAnchor(event.currentTarget); }} sx={{ color: '#526d87', '&:hover': { bgcolor: '#edf5fc', color: '#176fba' } }}><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></IconButton></TableCell></TableRow>)}</TableBody></Table></TableContainer></> : filterBatches.length ? <Alert severity="info">No batches match the selected filters.</Alert> : <Alert severity="info">{projectOptions.length ? 'No batches are available for your projects.' : 'No project or batch is assigned to your account yet.'}</Alert>}
       </Paper>
-      {canApproveExclusion && batch && selectedDate && <Paper elevation={0} sx={{ p: 1.5, mb: 2, border: '1px solid #e3ebf3', borderRadius: 2, bgcolor: '#fbfdff' }}><Typography variant="subtitle2" fontWeight={750}>Approved attendance exclusions</Typography><Typography variant="caption" color="text.secondary">An authorized administrator can exclude a confirmed trainee-day with a reason. Approved exclusions are removed from expected records and retained in the audit history.</Typography><Stack direction={{ xs: 'column', md: 'row' }} spacing={1} sx={{ mt: 1.25 }}><TextField select size="small" label="Trainee to exclude" value={excludeTrainee} onChange={event => setExcludeTrainee(event.target.value)} sx={{ minWidth: 240 }}><MenuItem value="">Select trainee</MenuItem>{trainees.filter(trainee => !excludedIds.has(trainee.id)).map(trainee => <MenuItem key={trainee.id} value={trainee.id}>{trainee.name}</MenuItem>)}</TextField><TextField size="small" fullWidth label="Exclusion reason" value={exclusionReason} onChange={event => setExclusionReason(event.target.value)} inputProps={{ maxLength: 500 }} /><Button variant="outlined" onClick={approveExclusion} disabled={!excludeTrainee || !exclusionReason.trim()}>Approve exclusion</Button></Stack>{exclusionsForDate.length > 0 && <Stack direction="row" spacing={.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>{exclusionsForDate.map(item => <Chip key={text(item.id)} size="small" color="warning" label={`${text(item.traineeName) || text(item.traineeId)} · excluded`} onDelete={canApproveExclusion ? () => reinstateAttendance(text(item.traineeId)) : undefined} />)}</Stack>}</Paper>}
+      <input ref={uploadInputRef} hidden type="file" accept=".xlsx" aria-label="Upload attendance workbook" onChange={event => { const file = event.currentTarget.files?.[0]; const target = projectBatches.find(item => item.id === actionBatchId); if (file && target) void uploadAttendanceWorkbook(file, target); event.currentTarget.value = ''; setActionBatchId(''); }} />
+      <Menu anchorEl={actionAnchor} open={Boolean(actionAnchor)} onClose={() => setActionAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
+        <MenuItem onClick={() => { if (actionBatch) void downloadBatchAttendance(actionBatch); setActionAnchor(null); setActionBatchId(''); }}><Stack direction="row" spacing={1.25} alignItems="center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3"/></svg><span>Download</span></Stack></MenuItem>
+        {actionBatch && canMarkBatch(actionBatch) && <MenuItem onClick={() => { setActionAnchor(null); uploadInputRef.current?.click(); }}><Stack direction="row" spacing={1.25} alignItems="center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L8 8m4-4 4 4M5 15v4h14v-4"/></svg><span>Upload</span></Stack></MenuItem>}
+      </Menu>
+      {batch && <Paper elevation={0} sx={{ p: { xs: 1.5, md: 2 }, border: '1px solid #e3ebf3', borderRadius: 2, mb: 2 }}>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems="stretch">
+          <Box sx={{ flex: 1, minWidth: 0 }}><Typography variant="subtitle1" fontWeight={750}>{batch.batchCode || batch.name || batch.id}</Typography><Typography variant="body2" color="text.secondary">{projects.find(project => project.id === batch.projectId)?.name || 'Project'} · {text(batch.trainingPlanName ?? batch.planName ?? batch.trainingPlanCode) || 'Training batch'}</Typography></Box>
+          <TextField select label="Training date" value={selectedDate} onChange={event => changeDate(event.target.value)} sx={{ flex: 1 }} helperText={`Attendance dates through ${fmtDate(businessToday)} · ${BUSINESS_TIME_ZONE}`}><MenuItem value="">Select a training date</MenuItem>{trainingDates.map(date => <MenuItem key={date} value={date} disabled={date > businessToday}>{fmtDate(date)}{date > businessToday ? ' (Future date)' : ''}</MenuItem>)}</TextField>
+        </Stack>
+        {trainingDates.length === 0 && <Alert severity="warning" sx={{ mt: 2 }}>This batch has no scheduled training dates. Add training dates to the batch before recording attendance.</Alert>}
+        {!canEnter && <Alert severity="error" sx={{ mt: 2 }}>You are not authorized to mark attendance for this batch. Only its assigned trainer or an authorized project user may record attendance.</Alert>}
+      </Paper>}
       {batch && selectedDate && canEnter && <>
         <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1.25} sx={{ mb: 2, '& > *': { flex: { xs: '1 1 calc(50% - 10px)', sm: '1 1 140px' }, minWidth: 0 } }}>
           <Paper elevation={0} sx={{ p: 1.5, flex: 1, border: '1px solid #e3ebf3', borderRadius: 2 }}><Typography variant="caption" color="text.secondary">Expected records</Typography><Typography variant="h5" sx={{ fontWeight: 800 }}>{Math.max(0, trainees.length - excludedCount)}</Typography></Paper>
@@ -229,7 +353,7 @@ export default function Attendance() {
           <Box sx={{ p: 2, borderTop: '1px solid #e8eef4', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}><Typography variant="caption" color="text.secondary">Saved records remain linked to this trainee, batch, and date.</Typography><Button variant="contained" onClick={saveAttendance} disabled={!trainees.length || trainees.some(item => !excludedIds.has(item.id) && !draft[item.id] && !existingByTrainee.has(item.id)) || (amendmentsPending && (!schoolnetAdmin || !reason.trim()))}>Save attendance</Button></Box>
         </Paper>
       </>}
-      {notice && <Alert severity={notice.startsWith('Attendance saved') ? 'success' : 'warning'} sx={{ mt: 2 }} onClose={() => setNotice('')}>{notice}</Alert>}
+      {notice && <Alert severity={notice.startsWith('Attendance saved') ? 'success' : notice.startsWith('Upload failed') ? 'error' : 'warning'} sx={{ mt: 2 }} onClose={() => setNotice('')}>{notice}</Alert>}
       {selectedBatch && selectedDate && batch && canEnter && <Paper elevation={0} sx={{ p: 2, mt: 2, border: '1px solid #e3ebf3', borderRadius: 2 }}><Typography variant="subtitle1" sx={{ fontWeight: 750, mb: 1 }}>Saved attendance review</Typography>{records.filter(item => item.batchId === batch.id && item.trainingDate === selectedDate).length ? <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">{records.filter(item => item.batchId === batch.id && item.trainingDate === selectedDate).map(item => <Chip key={item.id} size="small" variant="outlined" color={item.status === 'Present' ? 'success' : 'default'} label={`${item.traineeName}: ${item.status}`} />)}</Stack> : <Typography variant="body2" color="text.secondary">No saved attendance for this date yet.</Typography>}{missingCount > 0 && <Alert severity="warning" sx={{ mt: 1.5 }}>{missingCount} expected attendance record(s) are pending: {trainees.filter(item => !excludedIds.has(item.id) && !existingByTrainee.has(item.id)).map(item => item.name).join(', ')}.</Alert>}
         {audit.filter(item => item.entity === 'attendance' && item.batchId === batch.id && item.trainingDate === selectedDate).length > 0 && <Box sx={{ mt: 2 }}><Typography variant="subtitle2" sx={{ fontWeight: 750, mb: 1 }}>Attendance audit history</Typography><Stack spacing={.75}>{audit.filter(item => item.entity === 'attendance' && item.batchId === batch.id && item.trainingDate === selectedDate).slice().reverse().map(item => { const original = item.originalValue ?? item.previousStatus; const revised = item.revisedValue ?? item.newStatus; const action = item.action === 'amend' ? 'Amended' : item.action === 'exclude' ? 'Excluded' : item.action === 'reinstate' ? 'Reinstated' : 'Marked'; return <Typography key={item.id} variant="caption" color="text.secondary">{action} {trainees.find(person => person.id === item.traineeId)?.name ?? item.traineeId}: {original ? `${original} → ` : ''}{revised} by {item.changedBy} · {formatDateTime(item.changedAt)}{item.reason ? ` · Reason: ${item.reason}` : ''}</Typography>; })}</Stack></Box>}
       </Paper>}

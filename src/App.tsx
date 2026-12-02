@@ -20,6 +20,7 @@ import TrainerDashboard from './components/TrainerDashboard';
 import TraineeDashboard from './components/TraineeDashboard';
 import OpenRegistration from './components/OpenRegistration';
 import RegistrationRequests from './components/RegistrationRequests';
+import UploadTrainees from './components/UploadTrainees';
 import RecoverTraineeId from './components/RecoverTraineeId';
 import { ConsentDocument, TraineeConsentGate } from './components/ConsentForm';
 import TrainerRepository from './components/TrainerRepository';
@@ -66,6 +67,7 @@ function AppContent() {
     const pages: Record<string, string> = {
       '/login': 'Sign In', '/privacy-policy': 'Privacy Policy', '/consent-form': 'Consent Form', '/register': 'Open Registration', '/recover-trainee': 'Recover Trainee ID',
       '/projects': 'Projects', '/training-plans': 'Training Plans', '/batches': 'Batches',
+      '/upload-trainees': 'Upload Trainees',
       '/registration-requests': 'Registration Requests', '/trainers': 'Trainer Directory', '/trainer-evidence': 'Trainer Evidence', '/trainee-evidence': 'Training Evidence', '/upload-documents': 'Training Evidence', '/change-password': 'Change Password',
       '/attendance': 'Attendance', '/holiday-master': 'Holiday Master',
       '/content-library': 'Learning Library', '/assessments': 'Assessments and Feedback',
@@ -97,6 +99,7 @@ function AppContent() {
   if (path === '/register') return <OpenRegistration />;
   if (path === '/recover-trainee') return <RecoverTraineeId />;
   if (!session) return <Login />;
+  if (path === '/upload-trainees') return canAccessRoute(session.role, path) ? <UploadTrainees /> : <DashboardFrame />;
   if (path === '/change-password') return <ThemeProvider theme={theme}><CssBaseline /><ChangePassword /></ThemeProvider>;
   if (session.role === 'trainee') {
     const traineePage = canAccessRoute(session.role, path)

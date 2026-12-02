@@ -1,0 +1,164 @@
+import { useMemo, useState, type ChangeEvent } from 'react';
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Paper, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
+import { Footer, Sidebar, Topbar } from './DashboardParts';
+import { getSession } from '../auth';
+import { formatDate } from '../dateFormat';
+import { batchMatchesRecord } from '../batchCodes';
+import { kgbvSchools } from '../data/kgbvSchools';
+import { locations } from '../data/locations';
+import { CONSENT_VERSION, saveLocalConsent } from '../consent';
+import { readExcelFirstSheet } from '../excelUpload';
+import { downloadExcelWorkbook } from '../reports/exportExcel';
+import { ReportFilterPanel, type FilterSpec } from '../reports/ReportComponents';
+
+type Row = Record<string, any>;
+type PreviewRow = { rowNumber: number; values: Record<string, string>; errors: string[] };
+const BATCHES = 'teacher-training-batch-plan-uses';
+const PROJECTS = 'teacher-training-projects';
+const PLANS = 'teacher-training-plans';
+const REGISTRATIONS = 'teacher-training-registrations';
+const TRAINEES = 'teacher-training-trainees';
+const HEADERS = ['Batch_ID', 'Teacher_Name', 'Mobile_Number', 'Email', 'State', 'District', 'Block', 'School_Name', 'UDISE_Code', 'Gender', 'Designation_Role', 'Classes_Taught', 'Subjects_Taught', 'Teaching_Experience', 'Details_Confirmed', 'Consent_Accepted'];
+const CLASSES = ['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12'];
+const SUBJECTS = ['Languages', 'English', 'Science', 'Mathematics', 'Social Studies', 'Computer-CT', 'Vocational', 'Other'];
+const GENDERS = ['Female', 'Male', 'Prefer not to say', 'Other'];
+const DESIGNATIONS = ['Teacher', 'Head Teacher', 'Other', 'Warden'];
+const EXPERIENCES = ['Less Than 1 Year', '1-5 Years', '6-10 Years', '11-15 Years', 'More than 15 Years'];
+const clean = (value: unknown) => String(value ?? '').trim();
+const read = <T,>(key: string): T[] => { try { const value: unknown = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(value) ? value as T[] : []; } catch { return []; } };
+const normalizedPhone = (value: unknown) => clean(value).replace(/\D/g, '');
+const normalizeHeader = (value: string) => value.trim().toLowerCase().replace(/[\s-]+/g, '_');
+const splitMulti = (value: string) => value.split(/[;,]/).map(item => item.trim()).filter(Boolean);
+const activeRegistration = (row: Row) => !['rejected', 'cancelled', 'withdrawn'].includes(clean(row.status ?? row.registrationStatus).toLowerCase());
+
+export default function UploadTrainees() {
+  const session = getSession();
+  const [version, setVersion] = useState(0);
+  const [selectedBatch, setSelectedBatch] = useState<Row | null>(null);
+  const [preview, setPreview] = useState<PreviewRow[]>([]);
+  const [fileName, setFileName] = useState('');
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [filterAnchor, setFilterAnchor] = useState<HTMLElement | null>(null);
+  const [filter, setFilter] = useState({ project: '', query: '', phase: '', state: '', district: '', school: '', plan: '', trainer: '', from: '', to: '', status: '' });
+  const batches = useMemo(() => {
+    const projects = read<Row>(PROJECTS);
+    const allowedProjects = projects.filter(project => session?.role === 'schoolnet-super-admin' || session?.role === 'sponsor-admin' || session?.role === 'trainer' || (project.assignedUsers ?? []).some((user: string) => user.toLowerCase() === session?.userId.toLowerCase()));
+    return read<Row>(BATCHES).filter(batch => allowedProjects.some(project => project.id === batch.projectId) && (session?.role !== 'trainer' || clean(batch.trainerCode).toLowerCase() === session.userId.toLowerCase()));
+  // Refresh after an import so counts update; the other batch data is browser-local.
+  }, [session?.role, session?.userId, version]);
+  const registrations = useMemo(() => read<Row>(REGISTRATIONS), [version]);
+  const sortedBatches = [...batches].filter(batch => (batch.status ?? 'Scheduled') === 'Scheduled').sort((a, b) => clean(b.trainingStartDate).localeCompare(clean(a.trainingStartDate)));
+  const projects = read<Row>(PROJECTS);
+  const projectOptions = projects.filter(project => batches.some(batch => batch.projectId === project.id)).map(project => ({ label: clean(project.name), value: clean(project.id) }));
+  const phaseOptions = [...new Map(batches.filter(batch => batch.phaseId).map(batch => {
+    const project = projects.find(item => item.id === batch.projectId);
+    const phase = project?.phases?.find((item: Row) => item.id === batch.phaseId);
+    return [clean(batch.phaseId), { label: `${clean(project?.name)}: ${clean(phase?.name) || clean(batch.phaseId)}`, value: clean(batch.phaseId) }] as const;
+  })).values()];
+  const stateOptions = locations.map(item => ({ label: item.name, value: item.name }));
+  const districtOptions = filter.state ? locations.find(item => item.name === filter.state)?.districts.map(value => ({ label: value, value })) ?? [] : [];
+  const schoolOptions = filter.state && filter.district ? kgbvSchools.filter(item => item.state === filter.state && item.district === filter.district).map(item => ({ label: `${item.school} · ${item.udise}`, value: item.udise })) : [];
+  const plans = read<Row>(PLANS);
+  const planOptions = [...new Map(batches.map(batch => [clean(batch.trainingPlanCode), { label: clean(batch.planName ?? batch.trainingPlanName ?? batch.trainingPlanCode), value: clean(batch.trainingPlanCode) }] as const).filter(([value]) => value)).values()];
+  plans.forEach(plan => { if (plan.code && !planOptions.some(item => item.value === plan.code)) planOptions.push({ label: clean(plan.name) || clean(plan.code), value: clean(plan.code) }); });
+  const batchOptions = sortedBatches.map(batch => ({ label: `${clean(batch.batchCode ?? batch.id)}${batch.name ? ` · ${clean(batch.name)}` : ''}`, value: clean(batch.batchCode ?? batch.id) }));
+  const trainerOptions = [...new Map(batches.map(batch => [clean(batch.trainerCode), { label: clean(batch.trainerName) || clean(batch.trainerCode), value: clean(batch.trainerCode) }] as const).filter(([value]) => value)).values()];
+  const filterFields: FilterSpec[] = [
+    { key: 'project', label: 'Project', type: 'select', placeholder: 'All projects', options: projectOptions },
+    { key: 'query', label: 'Batch ID', type: 'searchable-select', placeholder: 'Search batch ID', options: batchOptions },
+    { key: 'phase', label: 'Phase', type: 'select', placeholder: 'All phases', options: phaseOptions },
+    { key: 'state', label: 'State', type: 'select', placeholder: 'All states', options: stateOptions },
+    { key: 'district', label: 'District', type: 'select', placeholder: filter.state ? 'All districts' : 'Select a state first', disabled: !filter.state, options: districtOptions },
+    { key: 'school', label: 'School / UDISE', type: 'select', placeholder: filter.district ? 'All schools' : 'Select a district first', disabled: !filter.district, options: schoolOptions },
+    { key: 'plan', label: 'Training Plan', type: 'select', placeholder: 'All training plans', options: planOptions },
+    { key: 'trainer', label: 'Trainer Name', type: 'select', placeholder: 'All trainers', options: trainerOptions },
+    { key: 'from', label: 'From Start Date', type: 'date' }, { key: 'to', label: 'To Start Date', type: 'date' },
+    { key: 'status', label: 'Status', type: 'select', placeholder: 'All statuses', options: [{ label: 'Scheduled', value: 'Scheduled' }] },
+  ];
+  const filteredBatches = sortedBatches.filter(batch => (!filter.query || [batch.batchCode, batch.id, batch.uniqueId, ...(batch.legacyBatchCodes ?? [])].some(value => clean(value) === filter.query)) && (!filter.project || batch.projectId === filter.project) && (!filter.phase || batch.phaseId === filter.phase) && (!filter.state || batch.state === filter.state) && (!filter.district || batch.district === filter.district) && (!filter.school || batch.schoolUdiseVenue === filter.school) && (!filter.plan || batch.trainingPlanCode === filter.plan) && (!filter.trainer || batch.trainerCode === filter.trainer) && (!filter.from || clean(batch.trainingStartDate) >= filter.from) && (!filter.to || clean(batch.trainingStartDate) <= filter.to) && (!filter.status || (batch.status ?? 'Scheduled') === filter.status));
+  const activeFilterCount = Object.values(filter).filter(Boolean).length;
+  const updateFilter = (key: string, value: string) => setFilter(current => ({ ...current, [key]: value, ...(key === 'state' ? { district: '', school: '' } : {}), ...(key === 'district' ? { school: '' } : {}) }));
+  const clearFilters = () => setFilter({ project: '', query: '', phase: '', state: '', district: '', school: '', plan: '', trainer: '', from: '', to: '', status: '' });
+
+  async function downloadTemplate() {
+    await downloadExcelWorkbook('trainee-upload-template.xlsx', 'Trainees', HEADERS, [HEADERS.map(() => '')]);
+  }
+
+  function errorsFor(values: Record<string, string>, batch: Row) {
+    const errors: string[] = [];
+    const name = clean(values.Teacher_Name); const phone = normalizedPhone(values.Mobile_Number); const email = clean(values.Email).toLowerCase();
+    if (!name) errors.push('Teacher name is required');
+    if (phone.length < 10 || phone.length > 15) errors.push('Enter a valid mobile number');
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push('Enter a valid email');
+    const gender = clean(values.Gender); if (!GENDERS.includes(gender)) errors.push('Gender must match the template options');
+    const designation = clean(values.Designation_Role); if (!DESIGNATIONS.includes(designation)) errors.push('Designation_Role must match the template options');
+    const experience = clean(values.Teaching_Experience); if (!EXPERIENCES.includes(experience)) errors.push('Teaching_Experience must match the template options');
+    const classes = splitMulti(clean(values.Classes_Taught)); const subjects = splitMulti(clean(values.Subjects_Taught));
+    if (!classes.length || classes.some(item => !CLASSES.includes(item))) errors.push('Classes_Taught needs one or more valid classes separated by semicolons');
+    if (!subjects.length || subjects.some(item => !SUBJECTS.includes(item))) errors.push('Subjects_Taught needs one or more valid subjects separated by semicolons');
+    if (!['yes', 'true'].includes(clean(values.Details_Confirmed).toLowerCase())) errors.push('Details_Confirmed must be Yes');
+    if (!['yes', 'true'].includes(clean(values.Consent_Accepted).toLowerCase())) errors.push('Consent_Accepted must be Yes');
+    const school = kgbvSchools.find(item => item.udise === clean(values.UDISE_Code));
+    if (!school) errors.push('UDISE_Code does not match an Open Registration school');
+    else {
+      if (clean(values.School_Name).toLowerCase() !== school.school.toLowerCase()) errors.push('School_Name does not match this UDISE_Code');
+      if (clean(values.State) !== school.state || clean(values.District) !== school.district || clean(values.Block) !== school.block) errors.push('State, District, and Block must match the school UDISE_Code');
+    }
+    if (clean(values.Batch_ID) && clean(values.Batch_ID) !== clean(batch.batchCode) && clean(values.Batch_ID) !== clean(batch.id)) errors.push('Batch_ID does not match the selected batch');
+    if (registrations.some(row => batchMatchesRecord(batch, row) && activeRegistration(row) && ((email && clean(row.email).toLowerCase() === email) || normalizedPhone(row.phone) === phone))) errors.push('This email or mobile is already registered in this batch');
+    return errors;
+  }
+
+  async function selectFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]; if (!file || !selectedBatch) return;
+    setFileName(file.name); setError(''); setMessage('');
+    try {
+      const sheet = await readExcelFirstSheet(file);
+      const headerMap = new Map(sheet.headers.map((header, index) => [normalizeHeader(header), index]));
+      const missing = HEADERS.filter(header => !headerMap.has(normalizeHeader(header)));
+      if (missing.length) { setPreview([]); setError(`This file is missing template columns: ${missing.join(', ')}. Download the template for this batch and try again.`); return; }
+      const rows = sheet.rows.map(row => {
+        const values = Object.fromEntries(HEADERS.map(header => [header, clean(row.values[headerMap.get(normalizeHeader(header)) ?? -1])])) as Record<string, string>;
+        return { rowNumber: row.rowNumber, values, errors: errorsFor(values, selectedBatch) };
+      });
+      const seenPhones = new Set<string>(); const seenEmails = new Set<string>();
+      rows.forEach(row => {
+        const phone = normalizedPhone(row.values.Mobile_Number); const email = clean(row.values.Email).toLowerCase();
+        if (phone && seenPhones.has(phone)) row.errors.push('Mobile number appears more than once in this file');
+        if (email && seenEmails.has(email)) row.errors.push('Email appears more than once in this file');
+        if (phone) seenPhones.add(phone); if (email) seenEmails.add(email);
+      });
+      const cap = Number(selectedBatch.registrationCapacity ?? selectedBatch.participantCapacity ?? selectedBatch.capacity ?? selectedBatch.batchCapacity);
+      const occupied = registrations.filter(row => batchMatchesRecord(selectedBatch, row) && activeRegistration(row)).length;
+      let seats = Number.isFinite(cap) && cap > 0 ? Math.max(0, cap - occupied) : Infinity;
+      rows.forEach(row => { if (!row.errors.length && seats <= 0) row.errors.push('Batch capacity has been reached'); if (!row.errors.length && seats !== Infinity) seats -= 1; });
+      setPreview(rows);
+    } catch (cause) { setPreview([]); setError(cause instanceof Error ? cause.message : 'Could not read this workbook. Download the template and try again.'); }
+    event.target.value = '';
+  }
+
+  function importRows() {
+    if (!selectedBatch) return;
+    const validRows = preview.filter(row => row.errors.length === 0);
+    if (!validRows.length) return;
+    const people = read<Row>(TRAINEES); const currentRegistrations = read<Row>(REGISTRATIONS); const now = new Date().toISOString();
+    validRows.forEach(({ values }) => {
+      const email = clean(values.Email).toLowerCase(); const phone = clean(values.Mobile_Number);
+      const school = kgbvSchools.find(item => item.udise === clean(values.UDISE_Code))!;
+      const existing = people.find(person => (email && clean(person.email).toLowerCase() === email) || normalizedPhone(person.phone) === normalizedPhone(phone));
+      const traineeId = clean(existing?.traineeId ?? existing?.id) || `TR-${crypto.randomUUID()}`;
+      const profile = { gender: values.Gender, designation: values.Designation_Role, classesTaught: splitMulti(values.Classes_Taught), subjectsTaught: splitMulti(values.Subjects_Taught), teachingExperience: values.Teaching_Experience, state: school.state, district: school.district, block: school.block, schoolName: school.school, schoolUdise: school.udise };
+      const consent = { userId: traineeId, status: 'Accepted' as const, version: CONSENT_VERSION, acceptedAt: now, source: 'Bulk registration upload' };
+      const person = { ...(existing ?? {}), id: traineeId, traineeId, userId: clean(existing?.userId) || traineeId, name: clean(values.Teacher_Name), email, phone, category: 'Teacher', ...profile, status: 'Pending', projectId: selectedBatch.projectId, consentProvided: true, consentStatus: 'Accepted', consentVersion: CONSENT_VERSION, consentAcceptedAt: now, createdAt: existing?.createdAt ?? now, updatedAt: now };
+      const existingIndex = people.findIndex(item => clean(item.traineeId ?? item.id) === traineeId);
+      if (existingIndex >= 0) people[existingIndex] = person; else people.push(person);
+      currentRegistrations.push({ id: `REG-${crypto.randomUUID()}`, batchId: selectedBatch.id, batchCode: selectedBatch.batchCode, traineeId, traineeName: person.name, name: person.name, email, phone, category: 'Teacher', ...profile, consentProvided: true, consentStatus: 'Accepted', consentVersion: CONSENT_VERSION, consentAcceptedAt: now, status: 'Pending', registrationStatus: 'Pending', submittedAt: now, submittedBy: `Bulk upload by ${session?.userId ?? 'administrator'}` });
+      saveLocalConsent(consent);
+    });
+    localStorage.setItem(TRAINEES, JSON.stringify(people)); localStorage.setItem(REGISTRATIONS, JSON.stringify(currentRegistrations));
+    setMessage(`${validRows.length} trainee${validRows.length === 1 ? '' : 's'} added as pending registration${validRows.length === 1 ? '' : 's'}.`); setVersion(value => value + 1); setPreview([]); setFileName(''); setSelectedBatch(null);
+  }
+
+  return <Box className="app"><Sidebar activePage="Upload Trainees"/><main className="main" id="main-content"><Topbar title="Upload Trainees"/><Box sx={{ p: { xs: 2, md: 3 } }}><Stack spacing={2}><Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="flex-end" alignItems={{ xs: 'stretch', sm: 'center' }} spacing={1.5}><Stack direction="row" spacing={1} alignItems="center"><button type="button" className="filter-trigger" aria-label="Filters" aria-expanded={Boolean(filterAnchor)} onClick={event => setFilterAnchor(event.currentTarget)}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/><circle cx="8" cy="6" r="2" fill="white" stroke="currentColor" strokeWidth="1.8"/><circle cx="15" cy="12" r="2" fill="white" stroke="currentColor" strokeWidth="1.8"/></svg>Filters{activeFilterCount > 0 && <span className="filter-count visible">{activeFilterCount}</span>}</button><Tooltip title="Download Trainee Template"><Button variant="outlined" color="primary" onClick={() => void downloadTemplate()} startIcon={<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>} sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}>Download Template</Button></Tooltip></Stack></Stack><Popover open={Boolean(filterAnchor)} anchorEl={filterAnchor} onClose={() => setFilterAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}><Box className="report-app"><Box className="dashboard-filter-popup batch-register-filter-popup" sx={{ width: { xs: 'calc(100vw - 24px)', sm: 980 }, maxWidth: 'calc(100vw - 24px)', p: 1 }}><ReportFilterPanel fields={filterFields} values={filter} onChange={updateFilter} onClear={clearFilters} onClose={() => setFilterAnchor(null)} dashboardStyle /></Box></Box></Popover>{message && <Alert severity="success" onClose={() => setMessage('')}>{message}</Alert>}{error && !selectedBatch && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}<Paper elevation={0} sx={{ border: '1px solid #e1e9f1', borderRadius: 2, overflow: 'hidden' }}><TableContainer><Table size="small" sx={{ minWidth: 980 }}><TableHead><TableRow sx={{ bgcolor: '#f3f7fb' }}>{['Batch ID / Name', 'Project / Phase', 'Training Plan', 'Venue', 'Schedule', 'Trainer', 'Trainees', 'Status', 'Actions'].map(item => <TableCell key={item} sx={{ fontWeight: 750, color: '#385875', whiteSpace: 'nowrap' }}>{item}</TableCell>)}</TableRow></TableHead><TableBody>{filteredBatches.length ? filteredBatches.map(batch => { const count = registrations.filter(row => batchMatchesRecord(batch, row) && activeRegistration(row)).length; const cap = batch.registrationCapacity ?? batch.participantCapacity ?? batch.capacity ?? batch.batchCapacity; return <TableRow hover key={batch.id}><TableCell><Typography fontWeight={750}>{batch.batchCode ?? batch.id}</Typography><Typography variant="caption" color="text.secondary">{batch.name ?? ''}</Typography></TableCell><TableCell>{batch.projectName ?? '—'}<Typography display="block" variant="caption" color="text.secondary">{batch.phaseName ?? batch.phaseId ?? ''}</Typography></TableCell><TableCell>{batch.planName ?? batch.trainingPlanName ?? batch.trainingPlanCode ?? '—'}</TableCell><TableCell>{batch.location ?? batch.name ?? '—'}<Typography display="block" variant="caption" color="text.secondary">{[batch.block, batch.district, batch.state].filter(Boolean).join(', ')}</Typography></TableCell><TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDate(batch.trainingStartDate) || '—'}<Typography display="block" variant="caption" color="text.secondary">to {formatDate(batch.trainingEndAuto) || '—'}</Typography></TableCell><TableCell>{batch.trainerName ?? batch.trainerCode ?? '—'}</TableCell><TableCell>{count}{cap ? ` / ${cap}` : ''}</TableCell><TableCell><Chip size="small" label={batch.status ?? 'Scheduled'} color={batch.status === 'Completed' ? 'success' : batch.status === 'Cancelled' || batch.status === 'Archived' ? 'default' : 'info'}/></TableCell><TableCell><Tooltip title="Upload Trainees list"><Button size="small" variant="contained" onClick={() => { setSelectedBatch(batch); setPreview([]); setError(''); setFileName(''); }} startIcon={<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5"/><path d="M5 14v5a2 2 0 0 0 2 2h14"/></svg>} sx={{ textTransform: 'none' }}>Upload</Button></Tooltip></TableCell></TableRow>; }) : <TableRow><TableCell colSpan={9} align="center" sx={{ py: 5 }}>{sortedBatches.length ? 'No batches match the selected filters.' : 'No batch register entries are available for your account.'}</TableCell></TableRow>}</TableBody></Table></TableContainer></Paper><Paper elevation={0} sx={{ p: 2, border: '1px solid #e1e9f1', borderRadius: 2 }}><Typography fontWeight={750}>Template field guide</Typography><Typography variant="body2" color="text.secondary" sx={{ mt: .5 }}>Required fields follow Open Registration. Batch_ID can be left blank because the selected batch determines the destination. Separate Classes_Taught and Subjects_Taught with semicolons. Use the values shown in Open Registration for Gender, Designation_Role, and Teaching_Experience. Set Details_Confirmed and Consent_Accepted to Yes only when confirmed by the trainee.</Typography></Paper></Stack></Box><Footer/></main><Dialog open={Boolean(selectedBatch)} onClose={() => { setSelectedBatch(null); setPreview([]); setError(''); }} maxWidth="md" fullWidth><DialogTitle>Upload trainees · {selectedBatch?.batchCode ?? selectedBatch?.name}</DialogTitle><DialogContent><Stack spacing={1.5} sx={{ pt: 1 }}><Typography variant="body2" color="text.secondary">{selectedBatch?.projectName ?? 'Project'} · {selectedBatch?.planName ?? selectedBatch?.trainingPlanCode ?? 'Training plan'} · {formatDate(selectedBatch?.trainingStartDate)}</Typography><Button variant="contained" component="label" sx={{ alignSelf: 'flex-start', textTransform: 'none' }}>Choose completed Excel file<input hidden type="file" accept=".xlsx,.xlsm" onChange={event => void selectFile(event)}/></Button>{fileName && <Typography variant="body2">Selected: {fileName}</Typography>}{error && <Alert severity="error">{error}</Alert>}{preview.length > 0 && <><Alert severity="info">{preview.filter(row => !row.errors.length).length} ready · {preview.filter(row => row.errors.length).length} with issues. Only ready rows will be imported.</Alert><TableContainer sx={{ maxHeight: 350, border: '1px solid #e3ebf3', borderRadius: 1 }}><Table size="small" stickyHeader><TableHead><TableRow><TableCell>Excel row</TableCell><TableCell>Trainee</TableCell><TableCell>Mobile</TableCell><TableCell>School</TableCell><TableCell>Status</TableCell><TableCell>Issue</TableCell></TableRow></TableHead><TableBody>{preview.map(row => <TableRow key={row.rowNumber}><TableCell>{row.rowNumber}</TableCell><TableCell>{row.values.Teacher_Name || '—'}</TableCell><TableCell>{row.values.Mobile_Number || '—'}</TableCell><TableCell>{row.values.School_Name || '—'}</TableCell><TableCell><Chip size="small" label={row.errors.length ? 'Needs correction' : 'Ready'} color={row.errors.length ? 'error' : 'success'}/></TableCell><TableCell>{row.errors.join('; ') || '—'}</TableCell></TableRow>)}</TableBody></Table></TableContainer></>}</Stack></DialogContent><DialogActions><Button onClick={() => setSelectedBatch(null)}>Close</Button><Button variant="contained" disabled={!preview.some(row => !row.errors.length)} onClick={importRows}>Import ready trainees</Button></DialogActions></Dialog></Box>;
+}

@@ -8,16 +8,15 @@ import { buildTrainingCompletionRows, summarizeTrainingCompletion } from '../com
 import { batchIdentifiers } from '../batchCodes';
 
 type Row = Record<string, unknown>;
-type Project = Row & { id: string; name: string; code?: string; status?: string; assignedUsers?: string[]; endDate?: string };
+type Project = Row & { id: string; name: string; code?: string; status?: string; assignedUsers?: string[]; endDate?: string; phases?: { id: string; name: string; status?: string; startDate?: string; endDate?: string; sequence?: number }[] };
 type Plan = Row & { id: string; code?: string; name?: string; status?: string };
 type Association = Row & { id: string; projectId: string; trainingPlanId: string; status?: string };
-type Batch = Row & { id: string; batchCode?: string; projectId?: string; projectPlanAssociationId?: string; status?: string; trainingStartDate?: string; trainingEndAuto?: string; trainerCode?: string; trainingDuration?: number; trainingDates?: string[] };
+type Batch = Row & { id: string; batchCode?: string; projectId?: string; phaseId?: string; projectPlanAssociationId?: string; status?: string; trainingStartDate?: string; trainingEndAuto?: string; trainerCode?: string; trainingDuration?: number; trainingDates?: string[] };
 const KEYS = { projects: 'teacher-training-projects', plans: 'teacher-training-plans', associations: 'teacher-training-project-plan-associations', batches: 'teacher-training-batch-plan-uses', registrations: 'teacher-training-registrations', attendance: 'teacher-training-attendance-records', exclusions: 'teacher-training-attendance-exclusions', assessments: 'teacher-training-assessment-records', feedback: 'teacher-training-feedback-records', external: 'teacher-training-external-course-records', forms: 'teacher-training-assessment-form-master' };
 function readRows<T extends Row>(key: string): T[] { try { const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(parsed) ? parsed.filter(item => item && typeof item === 'object') as T[] : []; } catch { return []; } }
 function numeric(...values: unknown[]) { for (const value of values) { const number = Number(value); if (Number.isFinite(number) && number >= 0) return number; } return 0; }
 function text(value: unknown) { return typeof value === 'string' ? value : ''; }
 function isPresent(row: Row) { const status = text(row.status).toLowerCase(); return row.present === true || row.attended === true || ['present', 'attended', 'complete', 'completed'].includes(status); }
-function isApproved(row: Row) { return row.approved === true || ['approved', 'confirmed', 'enrolled'].includes(text(row.status).toLowerCase()); }
 function isCompleted(row: Row) { return row.completed === true || ['completed', 'complete', 'submitted', 'graded'].includes(text(row.status).toLowerCase()); }
 function isPassed(row: Row) { return row.passed === true || ['pass', 'passed'].includes(text(row.result ?? row.status).toLowerCase()); }
 function dayValue(value: unknown) { return text(value).slice(0, 10); }
@@ -27,8 +26,9 @@ function percent(value: number, total: number) { return total > 0 ? Math.round(v
 function pctText(value: number | null) { return value === null ? '—' : `${value}%`; }
 function metricValue(value: number | null | undefined) { return value === null || value === undefined ? '—' : value.toLocaleString(); }
 
-function MetricCard({ label, value, detail, color = '#176fba' }: { label: string; value: string; detail: string; color?: string }) {
-  return <Box component="article" className="kpi schoolnet-kpi" sx={{ '& .kpi-value': { color } }}><div className="kpi-top"><span className="kpi-label">{label}</span><button className="info-button schoolnet-kpi-info" type="button" aria-label={`Details for ${label}: ${detail}`} data-tooltip={detail}>i</button></div><div className="kpi-value">{value}</div><div className="kpi-sub">{detail}</div></Box>;
+function MetricCard({ label, value, detail, info, color = '#176fba' }: { label: string; value: string; detail: string; info?: string; color?: string }) {
+  const tooltip = info ?? detail;
+  return <Box component="article" className="kpi schoolnet-kpi" sx={{ '& .kpi-value': { color } }}><div className="kpi-top"><span className="kpi-label">{label}</span><button className="info-button schoolnet-kpi-info" type="button" aria-label={`Details for ${label}: ${tooltip}`} data-tooltip={tooltip}>i</button></div><div className="kpi-value">{value}</div><div className="kpi-sub">{detail}</div></Box>;
 }
 function Bar({ label, value, total, color = '#1675c7' }: { label: string; value: number; total: number; color?: string }) {
   const progress = total ? Math.max(0, Math.min(100, value / total * 100)) : 0;
@@ -70,7 +70,6 @@ export default function SchoolnetDashboard() {
   const statusCounts = Object.fromEntries(statusNames.map(status => [status, batches.filter(batch => text(batch.status ?? 'Scheduled').toLowerCase() === status.toLowerCase()).length]));
   const plannedParticipants = batches.reduce((sum, batch) => sum + numeric(batch.plannedParticipants, batch.plannedUsers, batch.participantCount), 0);
   const registered = registrations.length || batches.reduce((sum, batch) => sum + numeric(batch.registeredParticipants, batch.registeredUsersCount), 0);
-  const approved = registrations.length ? registrations.filter(isApproved).length : batches.reduce((sum, batch) => sum + numeric(batch.approvedParticipants, batch.approvedUsers), 0);
   const trainedRecords = new Set(attendance.filter(isPresent).map(row => text(row.participantId ?? row.traineeId ?? row.userId ?? row.registrationId)).filter(Boolean));
   const trained = trainedRecords.size || batches.reduce((sum, batch) => sum + numeric(batch.trainedParticipants, batch.completedUsers), 0);
   const attendanceSummary = calculateAttendance(batches, registrations, attendance, allExclusions);
@@ -97,7 +96,13 @@ export default function SchoolnetDashboard() {
     const button = app?.querySelector<HTMLButtonElement>('.collapse');
     button?.setAttribute('aria-expanded', String(!sidebarCollapsed));
   }, [sidebarCollapsed]);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = businessToday();
+  const currentPhaseIds = new Set(projects.flatMap(project => {
+    const current = (project.phases ?? []).filter(phase => phase.status === 'In Progress' && (!phase.startDate || phase.startDate <= today) && (!phase.endDate || phase.endDate >= today)).sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))[0];
+    return current ? [current.id] : [];
+  }));
+  const completedCurrentPhaseBatches = batches.filter(batch => currentPhaseIds.has(text(batch.phaseId)) && text(batch.status).toLowerCase() === 'completed').length;
+  const trainingProgress = completedCurrentPhaseBatches / 750 * 100;
   const upcoming = activeBatches.filter(batch => dayValue(batch.trainingStartDate) >= today).sort((a, b) => dayValue(a.trainingStartDate).localeCompare(dayValue(b.trainingStartDate))).slice(0, 6);
   const delayed = activeBatches.filter(batch => text(batch.status).toLowerCase() !== 'completed' && dayValue(batch.trainingEndAuto) && dayValue(batch.trainingEndAuto) < today);
   const conflicts: [Batch, Batch][] = [];
@@ -108,7 +113,6 @@ export default function SchoolnetDashboard() {
   const trainerUtilization = percent(assignedTrainers, activeTrainerCount);
   const scheduledPlanCount = associations.filter(item => item.status === 'Active' && plans.some(plan => plan.id === item.trainingPlanId && plan.status === 'Active')).length;
   const batchDataPresent = allBatches.length > 0;
-  const participantDataPresent = allRegistrations.length > 0 || batches.some(batch => batch.plannedParticipants !== undefined || batch.plannedUsers !== undefined);
   const analyticsPresent = allAttendance.length > 0 || allAssessments.length > 0 || allFeedback.length > 0;
   const dateFmt = (value: unknown) => value ? formatDate(dayValue(value)) : 'Date pending';
 
@@ -123,11 +127,13 @@ export default function SchoolnetDashboard() {
         <MetricCard label="Projects" value={metricValue(projects.length)} detail={`${projects.filter(p => text(p.status).toLowerCase() === 'active').length} active · ${projects.filter(p => text(p.status).toLowerCase() === 'planning').length} planning`} />
         <MetricCard label="Active plans linked" value={metricValue(scheduledPlanCount)} detail={`${plans.filter(plan => plan.status === 'Active').length} reusable active definitions`} color="#078347" />
         <MetricCard label="Total batches" value={metricValue(batches.length)} detail={`${statusCounts.Scheduled} scheduled · ${statusCounts.Ongoing} ongoing · ${statusCounts.Completed} completed`} color="#7858a6" />
+        <MetricCard label="Completed Batches" value={metricValue(statusCounts.Completed)} detail="Batches marked completed" color="#078347" />
         <MetricCard label="Upcoming batches" value={metricValue(upcoming.length)} detail="Scheduled in the future" color="#cf7800" />
-        <MetricCard label="Planned participants" value={participantDataPresent ? metricValue(plannedParticipants) : '—'} detail={`${metricValue(registered)} registered`} />
-        <MetricCard label="Approved participants" value={participantDataPresent || registrations.length ? metricValue(approved) : '—'} detail={`${metricValue(trained)} trained`} color="#078347" />
-        <MetricCard label="Attendance" value={attendanceRate === null ? '—' : `${attendanceRate}%`} detail={`${attendanceSummary.present} present / ${attendanceSummary.expected} expected · ${attendanceSummary.pending} pending · ${attendanceSummary.excluded} excluded`} color="#078347" />
-        <MetricCard label="Training completion" value={completion.percentage === null ? '—' : `${completion.percentage}%`} detail={`${completion.completed} completed / ${completion.eligibleConfirmed} due confirmed · ${completion.pending} pending · ${completion.inProgress} in progress · ${completion.notCompleted} not completed · ${completion.notConfigured} not configured`} color="#078347" />
+        <MetricCard label="Target Participants" value="7,500" detail={`${metricValue(plannedParticipants)} currently planned`} info="The total number of users to be trained." />
+        <MetricCard label="Training Progress" value={`${trainingProgress.toFixed(1)}%`} detail={`${completedCurrentPhaseBatches} completed in the current phase / 750 target batches`} info="Percentage of batches completed in the current phase against the overall target of 750 batches." color="#078347" />
+        <MetricCard label="Participants Registered" value={metricValue(registered)} detail={`${registrations.length} registration records`} info="The total number of users allocated in batches" color="#078347" />
+        <MetricCard label="Attendance Rate" value={attendanceRate === null ? '—' : `${attendanceRate}%`} detail={`${attendanceSummary.present} present / ${attendanceSummary.expected} expected · ${attendanceSummary.pending} pending · ${attendanceSummary.excluded} excluded`} info="[Total Present Records / Total Expected Attendance Records] × 100" color="#078347" />
+        <MetricCard label="Participants Trained" value={metricValue(trained)} detail={`${completion.percentage === null ? 'Completion status unavailable' : `${completion.percentage}% completion`} · ${completion.completed} completed / ${completion.eligibleConfirmed} due confirmed`} info="The total number of participant trained" color="#078347" />
         <MetricCard label="Assessment completion" value={pctText(assessmentCompletionRate)} detail={assessments.length ? `${assessmentCompleted} of ${assessments.length} assessments complete` : 'Assessment records not available'} />
         <MetricCard label="Assessment pass rate" value={pctText(assessmentPassRate)} detail={assessmentCompleted ? `${assessmentPasses} passed of ${assessmentCompleted} completed` : 'Pass results not available'} color="#078347" />
         <MetricCard label="Feedback satisfaction" value={averageRating === null ? '—' : averageRating.toFixed(1)} detail={ratings.length ? `Average rating from ${ratings.length} responses` : 'Feedback records not available'} color="#7858a6" />
@@ -151,19 +157,6 @@ export default function SchoolnetDashboard() {
           {upcoming.length ? upcoming.map(batch => <Box key={batch.id} sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, py: .85, borderTop: '1px solid #edf1f5' }}><Box><Typography variant="body2" sx={{ fontWeight: 700 }}>{text(batch.batchCode) || text(batch.name) || 'Batch'}</Typography><Typography variant="caption" color="text.secondary">{projects.find(project => project.id === batch.projectId)?.name ?? 'Project'} · {batch.trainerCode || 'Trainer pending'}</Typography></Box><Typography variant="caption" sx={{ color: '#536e85', whiteSpace: 'nowrap' }}>{dateFmt(batch.trainingStartDate)}</Typography></Box>) : <Typography variant="body2" color="text.secondary">No upcoming batches are scheduled.</Typography>}
         </Paper>
       </Box>
-      <Paper className="panel schoolnet-panel" elevation={0} sx={{ mt: 1.5, p: 2, border: '1px solid #e3ebf3', borderRadius: 1.5, '& .MuiTypography-caption': { fontSize: 10 }, '& .MuiChip-label': { fontSize: 10 } }}>
-        <Typography variant="h6" sx={{ mb: 1.3, fontWeight: 750, fontSize: 15, letterSpacing: '-.15px' }}>Project health</Typography>
-        {projects.length ? <Box sx={{ overflowX: 'auto' }}><Box component="table" sx={{ width: '100%', minWidth: 920, borderCollapse: 'collapse', '& th': { textAlign: 'left', p: 1, bgcolor: '#f6f9fc', color: '#61778e', fontSize: 11 }, '& td': { p: 1, borderTop: '1px solid #edf1f5', fontSize: 11 } }}><thead><tr><th>Project</th><th>Status</th><th>Linked plans</th><th>Batches</th><th>Attendance</th><th>Completion</th><th>Risk</th></tr></thead><tbody>{projects.map(project => {
-          const projectAssociations = associations.filter(item => item.projectId === project.id && item.status === 'Active');
-          const projectBatches = batches.filter(batch => batch.projectId === project.id); const projectActive = projectBatches.filter(batch => !['Cancelled', 'Archived'].includes(text(batch.status)));
-          const projectBatchIds = new Set(projectBatches.flatMap(batchIdentifiers));
-          const projectAttendanceSummary = calculateAttendance(projectActive, registrations.filter(row => projectBatchIds.has(text(row.batchId ?? row.batchCode ?? row.batchUniqueId))), attendance.filter(row => projectBatchIds.has(text(row.batchId ?? row.batchCode ?? row.batchUniqueId))), allExclusions);
-          const completedBatches = projectBatches.filter(batch => text(batch.status).toLowerCase() === 'completed').length;
-          const late = projectActive.filter(batch => text(batch.status).toLowerCase() !== 'completed' && dayValue(batch.trainingEndAuto) && dayValue(batch.trainingEndAuto) < today).length;
-          const health = project.endDate && project.endDate < today && text(project.status).toLowerCase() !== 'completed' ? 'Project period elapsed' : late ? `${late} delayed batch(es)` : projectActive.some(batch => !batch.trainerCode) ? 'Trainer unassigned' : 'On track';
-          return <tr key={project.id}><td><strong>{project.name}</strong><Typography variant="caption" display="block" color="text.secondary">{project.code ?? ''}</Typography></td><td>{project.status ?? '—'}</td><td>{projectAssociations.length}</td><td>{projectBatches.length}</td><td>{projectAttendanceSummary.percentage === null ? '—' : `${projectAttendanceSummary.percentage}%`}<Typography variant="caption" display="block" color="text.secondary">{projectAttendanceSummary.present}/{projectAttendanceSummary.expected} · {projectAttendanceSummary.pending} pending</Typography></td><td>{pctText(percent(completedBatches, projectActive.length))}</td><td><Chip size="small" label={health} color={health === 'On track' ? 'success' : 'warning'} /></td></tr>;
-        })}</tbody></Box></Box> : <Typography color="text.secondary">No authorized projects are available.</Typography>}
-      </Paper>
       {analyticsPresent && <Typography variant="caption" sx={{ display: 'block', mt: 1, color: '#71839a' }}>Participant and learning analytics are calculated from records available in this browser’s dashboard data.</Typography>}
     </Box><Footer /></main></div>;
 }

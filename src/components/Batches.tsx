@@ -486,6 +486,7 @@ export default function Batches() {
   };
   const draftDates = manualDraft.startDate && Number(manualDraft.duration) > 0 ? manualScheduleDays(manualDraft.startDate, Number(manualDraft.duration), holidays, manualDraft.state, manualDraft.durationUnit, manualDraft.weeklyOffDays) : [];
   const draftEndDate = draftDates.at(-1) ?? '';
+  const selectedManualProject = authorizedProjects.find(item => item.id === manualDraft.projectId);
     const draftDistricts = locations.find(item => item.name === manualDraft.state)?.districts ?? [];
   const draftDistrictSchools = kgbvSchools.filter(item => item.state === manualDraft.state && item.district === manualDraft.district);
   const draftBlocks = [...new Set(draftDistrictSchools.map(item => item.block))].sort((a, b) => a.localeCompare(b));
@@ -580,6 +581,7 @@ export default function Batches() {
             </Box>
             <Box role="progressbar" aria-label="Batch creation progress" aria-valuemin={1} aria-valuemax={5} aria-valuenow={manualStep + 1} sx={{ height: 8, bgcolor: '#e7edf3', borderRadius: 99, overflow: 'hidden' }}><Box sx={{ height: '100%', width: `${((manualStep + 1) / 5) * 100}%`, bgcolor: '#3b91d1', borderRadius: 99, transition: 'width .25s ease' }} /></Box>
         </Box>
+        {selectedManualProject && <Paper elevation={0} sx={{ mb: 2, p: 1.5, border: '1px solid #dce7f1', borderRadius: 1.5, bgcolor: '#f7faff' }}><Typography variant="subtitle2" sx={{ mb: 1, color: '#173f68', fontWeight: 750 }}>{selectedManualProject.name} · Project dates</Typography><Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1.5 }}><Box><Typography variant="caption" color="text.secondary">Project Start Date</Typography><Typography variant="body2" fontWeight={700}>{formatDate(selectedManualProject.startDate) || 'Not set'}</Typography></Box><Box><Typography variant="caption" color="text.secondary">Project End Date</Typography><Typography variant="body2" fontWeight={700}>{formatDate(selectedManualProject.endDate) || 'Not set'}</Typography></Box></Box></Paper>}
         <Box component="fieldset" disabled={manualViewingBatch} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
         {manualStep === 0 && <><Typography variant="h6" sx={{ mb: 1.5 }}>Project and Training Information</Typography><Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,minmax(0,1fr))', lg: 'repeat(3,minmax(0,1fr))' }, gap: 1.5 }}>
           <TextField select required label="Project" value={manualDraft.projectId} onChange={event => setManualDraft({ ...manualDraft, projectId: event.target.value, phaseId: '', planCode: '' })}><MenuItem value="">Select project</MenuItem>{authorizedProjects.filter(item => item.status === 'Active').map(item => <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>)}</TextField>

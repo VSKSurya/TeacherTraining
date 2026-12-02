@@ -3,6 +3,7 @@ import { Dialog, IconButton, Snackbar } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { Sidebar, Topbar, Footer } from './components/DashboardParts';
 import type { RootState } from './store';
+import { getEvidenceFile } from './evidenceFileStore';
 
 type Category = 'Presentation' | 'Video' | 'Documents' | 'Forms';
 type Resource = { id: string; title: string; file: string; sourceFile?: string; category: Category; format: string; size: string; language: string; tags: string[]; url: string; youtubeId?: string; channel?: string; views?: string; published?: string; text?: string; questions?: FormRow[]; planCode?: string; day?: number };
@@ -87,15 +88,37 @@ export default function ContentLibrary() {
   const [formRecords, setFormRecords] = useState<FormRow[]>(readLibraryForms);
   const [approvedResources, setApprovedResources] = useState<Resource[]>(() => {
     try {
-      const records = JSON.parse(localStorage.getItem('teacher-training-trainer-evidence') ?? '[]') as Array<{ id: string; status: string; trainer: string; batch: string; date: string; reviewedBy?: string; files: Array<{ name: string; type: string; size: number; data: string }> }>;
+      const records = JSON.parse(localStorage.getItem('teacher-training-trainer-evidence') ?? '[]') as Array<{ id: string; status: string; trainer: string; batch: string; date: string; reviewedBy?: string; files: Array<{ name: string; type: string; size: number; data: string; tag?: string }> }>;
       return records.filter(record => record.status === 'Approved').flatMap(record => record.files.filter(file => file.name.toLowerCase() !== 'to.docx').map((file, index) => {
         const ext = file.name.split('.').pop()?.toUpperCase() || 'FILE';
         const category: Category = ['MP4', 'MOV', 'WEBM'].includes(ext) ? 'Video' : ['PPT', 'PPTX', 'PPS', 'PPSX'].includes(ext) ? 'Presentation' : 'Documents';
         const format = ext === 'JPEG' ? 'JPG' : ext;
-        return { id: `evidence-${record.id}-${index}`, title: file.name.replace(/\.[^.]+$/, ''), file: file.name, category, format, size: `${Math.max(1, Math.round(file.size / 1024))} KB`, language: 'English', tags: ['Trainer evidence', record.trainer, record.batch, record.date], url: file.data };
+        return { id: `evidence-${record.id}-${index}`, title: file.name.replace(/\.[^.]+$/, ''), file: file.name, category, format, size: `${Math.max(1, Math.round(file.size / 1024))} KB`, language: 'English', tags: [file.tag || 'Trainer evidence', record.trainer, record.batch, record.date], url: file.data };
       }));
     } catch { return []; }
   });
+  const approvedResourceUrls = useRef<string[]>([]);
+  const loadApprovedResources = useCallback(async () => {
+    try {
+      const records = JSON.parse(localStorage.getItem('teacher-training-trainer-evidence') ?? '[]') as Array<{ id: string; status: string; trainer: string; batch: string; date: string; files: Array<{ name: string; type: string; size: number; data: string; storageId?: string }> }>;
+      const urls: string[] = [];
+      const mapped = (await Promise.all(records.filter(record => record.status === 'Approved').flatMap(record => record.files.filter(file => file.name.toLowerCase() !== 'to.docx').map(async (file, index) => {
+        const ext = file.name.split('.').pop()?.toUpperCase() || 'FILE';
+        const category: Category = ['MP4', 'MOV', 'WEBM'].includes(ext) ? 'Video' : ['PPT', 'PPTX', 'PPS', 'PPSX'].includes(ext) ? 'Presentation' : 'Documents';
+        const blob = file.storageId ? await getEvidenceFile(file.storageId).catch(() => undefined) : undefined;
+        const url = blob ? URL.createObjectURL(blob) : file.data;
+        if (blob) urls.push(url);
+        return { id: `evidence-${record.id}-${index}`, title: file.name.replace(/\.[^.]+$/, ''), file: file.name, category, format: ext === 'JPEG' ? 'JPG' : ext, size: `${Math.max(1, Math.round(file.size / 1024))} KB`, language: 'English', tags: ['Trainer evidence', record.trainer, record.batch, record.date], url };
+      })))).filter(resource => Boolean(resource.url));
+      approvedResourceUrls.current.forEach(url => URL.revokeObjectURL(url));
+      approvedResourceUrls.current = urls;
+      setApprovedResources(mapped);
+    } catch { setApprovedResources([]); }
+  }, []);
+  useEffect(() => {
+    void loadApprovedResources();
+    return () => approvedResourceUrls.current.forEach(url => URL.revokeObjectURL(url));
+  }, [loadApprovedResources]);
   useEffect(() => {
     let active = true;
     fetch(publicAsset('/api/content-library.json'))
@@ -164,20 +187,11 @@ export default function ContentLibrary() {
     document.addEventListener('click', onClick);
     const onStorage = (event: StorageEvent) => {
       if (event.key === formStorageKey) setFormRecords(readLibraryForms());
-      if (event.key === 'teacher-training-trainer-evidence') {
-        try {
-          const records = JSON.parse(event.newValue ?? '[]') as Array<{ id: string; status: string; trainer: string; batch: string; date: string; files: Array<{ name: string; type: string; size: number; data: string }> }>;
-          setApprovedResources(records.filter(record => record.status === 'Approved').flatMap(record => record.files.filter(file => file.name.toLowerCase() !== 'to.docx').map((file, index) => {
-            const ext = file.name.split('.').pop()?.toUpperCase() || 'FILE';
-            const category: Category = ['MP4', 'MOV', 'WEBM'].includes(ext) ? 'Video' : ['PPT', 'PPTX', 'PPS', 'PPSX'].includes(ext) ? 'Presentation' : 'Documents';
-            return { id: `evidence-${record.id}-${index}`, title: file.name.replace(/\.[^.]+$/, ''), file: file.name, category, format: ext === 'JPEG' ? 'JPG' : ext, size: `${Math.max(1, Math.round(file.size / 1024))} KB`, language: 'English', tags: ['Trainer evidence', record.trainer, record.batch, record.date], url: file.data };
-          })));
-        } catch { setApprovedResources([]); }
-      }
+      if (event.key === 'teacher-training-trainer-evidence') void loadApprovedResources();
     };
     window.addEventListener('storage', onStorage);
     return () => { document.removeEventListener('click', onClick); window.removeEventListener('storage', onStorage); };
-  }, []);
+  }, [loadApprovedResources]);
   const showDialog = Boolean(preview);
   const allYoutubeVideos = youtubeResources;
   const selectedVideoSection = videoSections.find(section => section.id === selectedVideoUnit) ?? null;

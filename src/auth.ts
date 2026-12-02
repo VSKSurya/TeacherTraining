@@ -23,7 +23,8 @@ export type MenuKey =
   | 'trainer-repository'
   | 'trainer-evidence'
   | 'trainee-evidence'
-  | 'upload-documents';
+  | 'upload-documents'
+  | 'upload-trainees';
 
 export type UserRecord = { userId: string; role: UserRole; active: boolean; email?: string; password?: string; passwordHistory?: string[] };
 export type SessionUser = Pick<UserRecord, 'userId' | 'role'>;
@@ -45,11 +46,11 @@ export const ROLES = Object.keys(ROLE_LABELS) as UserRole[];
 
 const ROLE_MENUS: Record<UserRole, readonly MenuKey[]> = {
   'sponsor-admin': ['dashboard', 'content-library', 'assessment-feedback', 'mis-reports', 'trainer-repository', 'trainer-evidence'],
-  'schoolnet-super-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'attendance', 'content-library', 'assessment-feedback', 'certificates', 'mis-reports', 'holiday-master', 'trainer-repository', 'trainer-evidence'],
-  'schoolnet-project-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'attendance', 'content-library', 'assessment-feedback', 'certificates', 'mis-reports', 'trainer-repository', 'trainer-evidence'],
-  'state-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'attendance', 'assessment-feedback', 'mis-reports', 'trainer-repository', 'trainer-evidence'],
-  'school-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'attendance', 'content-library', 'assessment-feedback', 'trainer-repository'],
-  trainer: ['dashboard', 'projects', 'batches', 'attendance', 'content-library', 'assessment-feedback', 'trainer-repository', 'upload-documents'],
+  'schoolnet-super-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'certificates', 'mis-reports', 'holiday-master', 'trainer-repository', 'trainer-evidence'],
+  'schoolnet-project-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'certificates', 'mis-reports', 'trainer-repository', 'trainer-evidence'],
+  'state-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'upload-trainees', 'attendance', 'assessment-feedback', 'mis-reports', 'trainer-repository', 'trainer-evidence'],
+  'school-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'trainer-repository'],
+  trainer: ['dashboard', 'projects', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'trainer-repository', 'upload-documents'],
   trainee: ['dashboard', 'projects', 'content-library', 'assessments', 'assessment-feedback', 'certificates', 'trainee-evidence'],
   'reporting-audit-user': ['dashboard', 'projects', 'mis-reports'],
 };
@@ -73,6 +74,7 @@ export function canAccessRoute(role: UserRole, path: string) {
   if (path === '/projects') return canAccessMenu(role, 'projects');
   if (path === '/training-plans') return canAccessMenu(role, 'training-plans');
   if (path === '/batches') return canAccessMenu(role, 'batches');
+  if (path === '/upload-trainees') return canAccessMenu(role, 'upload-trainees');
   if (path === '/attendance') return canAccessMenu(role, 'attendance');
   if (path.startsWith('/reports/')) return canAccessMenu(role, 'mis-reports');
   return canAccessMenu(role, 'dashboard');
