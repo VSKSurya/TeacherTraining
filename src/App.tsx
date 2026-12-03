@@ -4,6 +4,7 @@ import { Provider, useSelector } from 'react-redux';
 import { store, type RootState } from './store';
 import { Sidebar, Topbar, Footer, DashboardContent, DashboardModals, DashboardBridge } from './components/DashboardParts';
 import ContentLibrary from './ContentLibrary';
+import AddContentLibrary from './components/AddContentLibrary';
 import { Reports } from './reports/Reports';
 import Login from './Login';
 import PasswordRecovery from './PasswordRecovery';
@@ -29,7 +30,7 @@ import ChangePassword from './components/ChangePassword';
 import AssessmentFeedback from './components/AssessmentFeedback';
 import CertificateTemplates from './components/CertificateTemplates';
 import ComplianceChecklist from './ComplianceChecklist';
-import { canAccessRoute, getSession, ROLE_LABELS } from './auth';
+import { canAccessRoute, canManageContentLibrary, getSession, ROLE_LABELS } from './auth';
 
 const theme = createTheme({
   palette: { primary: { main: '#176fba' }, background: { default: '#f4f7fb', paper: '#ffffff' }, text: { primary: '#173553', secondary: '#52677d' } },
@@ -70,7 +71,7 @@ function AppContent() {
       '/upload-trainees': 'Upload Trainees',
       '/registration-requests': 'Registration Requests', '/trainers': 'Trainer Directory', '/trainer-evidence': 'Trainer Evidence', '/trainee-evidence': 'Training Evidence', '/upload-documents': 'Training Evidence', '/change-password': 'Change Password',
       '/attendance': 'Attendance', '/holiday-master': 'Holiday Master',
-      '/content-library': 'Learning Library', '/assessments': 'Assessments and Feedback',
+      '/content-library': 'Learning Library', '/content-library/add': 'Add Content Library', '/assessments': 'Assessments and Feedback',
       '/certificates': 'Certificate Templates',
       '/compliance': 'GIGW 3.0 Compliance Checklist',
       '/reports/batch-performance': 'Batch Performance', '/reports/training-summary': 'Training Summary',
@@ -99,6 +100,7 @@ function AppContent() {
   if (path === '/register') return <OpenRegistration />;
   if (path === '/recover-trainee') return <RecoverTraineeId />;
   if (!session) return <Login />;
+  if (path === '/content-library/add') return canManageContentLibrary(session.userId) ? <AddContentLibrary /> : <DashboardFrame />;
   if (path === '/upload-trainees') return canAccessRoute(session.role, path) ? <UploadTrainees /> : <DashboardFrame />;
   if (path === '/change-password') return <ThemeProvider theme={theme}><CssBaseline /><ChangePassword /></ThemeProvider>;
   if (session.role === 'trainee') {

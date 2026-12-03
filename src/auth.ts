@@ -59,6 +59,10 @@ export function canAccessMenu(role: UserRole, menu: MenuKey) {
   return ROLE_MENUS[role].includes(menu);
 }
 
+export function canManageContentLibrary(userId: string | undefined) {
+  return Boolean(userId && /^Demo[2-6]$/i.test(userId.trim()));
+}
+
 export function canAccessRoute(role: UserRole, path: string) {
   if (path === '/compliance') return canAccessMenu(role, 'dashboard');
   if (path === '/certificates') return ['sponsor-admin', 'schoolnet-super-admin', 'schoolnet-project-admin', 'trainee'].includes(role);

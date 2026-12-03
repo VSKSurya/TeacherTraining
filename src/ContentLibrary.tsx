@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Dialog, IconButton, Snackbar } from '@mui/material';
+import { Box, Button, Dialog, IconButton, Snackbar } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { Sidebar, Topbar, Footer } from './components/DashboardParts';
 import type { RootState } from './store';
 import { getEvidenceFile } from './evidenceFileStore';
+import { canManageContentLibrary, getSession } from './auth';
+import { CONTENT_LIBRARY_UPLOADS_KEY, getContentFile, readUploadedContent } from './contentLibraryStore';
 
 type Category = 'Presentation' | 'Video' | 'Documents' | 'Forms';
 type Resource = { id: string; title: string; file: string; sourceFile?: string; category: Category; format: string; size: string; language: string; tags: string[]; url: string; youtubeId?: string; channel?: string; views?: string; published?: string; text?: string; questions?: FormRow[]; planCode?: string; day?: number };
@@ -74,6 +76,8 @@ function FileTypeIcon({ format }: { format: string }) {
 export default function ContentLibrary() {
   const audience = useSelector((state: RootState) => state.dashboard.audience);
   const [resources, setResources] = useState<Resource[]>([]);
+  const [uploadedResources, setUploadedResources] = useState<Resource[]>([]);
+  const uploadedResourceUrls = useRef<string[]>([]);
   const [resourcesLoading, setResourcesLoading] = useState(true);
   const [videoSections, setVideoSections] = useState<VideoSection[]>([{ id: 'unit-1', name: 'Unit 1', videos: [] }, { id: 'unit-2', name: 'Unit 2', videos: [] }]);
   const [category, setCategory] = useState<string>('All');
@@ -98,6 +102,24 @@ export default function ContentLibrary() {
     } catch { return []; }
   });
   const approvedResourceUrls = useRef<string[]>([]);
+  const loadUploadedResources = useCallback(async () => {
+    const urls: string[] = [];
+    try {
+      const mapped = (await Promise.all(readUploadedContent().map(async (item): Promise<Resource | null> => {
+        if (item.sourceType === 'YouTube' && item.youtubeId) {
+          return { id: `uploaded-${item.id}`, title: item.title, file: 'YouTube', category: 'Video', format: 'YOUTUBE', size: '', language: item.language, tags: [...item.tags, ...(item.trainingPlanCode ? [`Training Plan: ${item.trainingPlanName || item.trainingPlanCode}`] : [])], url: `https://www.youtube.com/watch?v=${item.youtubeId}`, youtubeId: item.youtubeId };
+        }
+        const blob = await getContentFile(item.id).catch(() => undefined);
+        if (!blob) return null;
+        const url = URL.createObjectURL(blob);
+        urls.push(url);
+        return { id: `uploaded-${item.id}`, title: item.title, file: item.fileName, category: item.category, format: item.format, size: `${Math.max(1, Math.round(item.sizeBytes / 1024))} KB`, language: item.language, tags: [...item.tags, ...(item.trainingPlanCode ? [`Training Plan: ${item.trainingPlanName || item.trainingPlanCode}`] : [])], url };
+      }))).filter((item): item is Resource => item !== null);
+      uploadedResourceUrls.current.forEach(url => URL.revokeObjectURL(url));
+      uploadedResourceUrls.current = urls;
+      setUploadedResources(mapped);
+    } catch { setUploadedResources([]); }
+  }, []);
   const loadApprovedResources = useCallback(async () => {
     try {
       const records = JSON.parse(localStorage.getItem('teacher-training-trainer-evidence') ?? '[]') as Array<{ id: string; status: string; trainer: string; batch: string; date: string; files: Array<{ name: string; type: string; size: number; data: string; storageId?: string }> }>;
@@ -119,6 +141,10 @@ export default function ContentLibrary() {
     void loadApprovedResources();
     return () => approvedResourceUrls.current.forEach(url => URL.revokeObjectURL(url));
   }, [loadApprovedResources]);
+  useEffect(() => {
+    void loadUploadedResources();
+    return () => uploadedResourceUrls.current.forEach(url => URL.revokeObjectURL(url));
+  }, [loadUploadedResources]);
   useEffect(() => {
     let active = true;
     fetch(publicAsset('/api/content-library.json'))
@@ -150,15 +176,15 @@ export default function ContentLibrary() {
   const youtubeResources = useMemo<YoutubeResource[]>(() => videoSections.flatMap(section => section.videos.map(youtubeResource)), [videoSections]);
   const filtered = useMemo(() => {
     if (audience === 'Student') return [];
-    const source = category === 'Forms' ? formResources : category === 'All' ? [...resources, ...approvedResources, ...formResources, ...youtubeResources] : resourcesForCategory(resources, category, approvedResources);
+    const source = category === 'Forms' ? formResources : category === 'All' ? [...resources, ...approvedResources, ...uploadedResources, ...formResources, ...youtubeResources] : resourcesForCategory(resources, category, [...approvedResources, ...uploadedResources]);
     return source.filter(resource => (category === 'Forms' || language === 'All Languages' || resource.language === language) && (!query.trim() || `${resource.title} ${resource.file} ${resource.language} ${resource.tags.join(' ')} ${resource.text ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())));
-  }, [approvedResources, audience, category, formResources, language, query, resources, youtubeResources]);
+  }, [approvedResources, audience, category, formResources, language, query, resources, uploadedResources, youtubeResources]);
   const counts = useMemo(() => Object.fromEntries(categories.map(item => {
     if (audience === 'Student') return [item, 0];
-    const source = item === 'Forms' ? formResources : item === 'All' ? [...resources, ...approvedResources, ...formResources] : resourcesForCategory(resources, item, approvedResources);
+    const source = item === 'Forms' ? formResources : item === 'All' ? [...resources, ...approvedResources, ...uploadedResources, ...formResources] : resourcesForCategory(resources, item, [...approvedResources, ...uploadedResources]);
     const youtubeCount = item === 'Video' || item === 'All' ? videoSections.reduce((total, section) => total + languageFilteredVideos(section.videos, language).length, 0) : 0;
     return [item, source.filter(resource => item === 'Forms' || language === 'All Languages' || resource.language === language).length + youtubeCount];
-  })), [approvedResources, audience, formResources, language, resources, videoSections]);
+  })), [approvedResources, audience, formRecords, formResources, language, resources, uploadedResources, videoSections]);
   const visibleYoutubeCount = videoSections.reduce((total, section) => total + languageFilteredVideos(section.videos, language).filter(video => !query.trim() || `${video.title} ${video.channel ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())).length, 0);
   const visibleCount = category === 'Video'
     ? visibleYoutubeCount + filtered.length
@@ -188,19 +214,22 @@ export default function ContentLibrary() {
     const onStorage = (event: StorageEvent) => {
       if (event.key === formStorageKey) setFormRecords(readLibraryForms());
       if (event.key === 'teacher-training-trainer-evidence') void loadApprovedResources();
+      if (event.key === CONTENT_LIBRARY_UPLOADS_KEY) void loadUploadedResources();
     };
     window.addEventListener('storage', onStorage);
     return () => { document.removeEventListener('click', onClick); window.removeEventListener('storage', onStorage); };
-  }, [loadApprovedResources]);
+  }, [loadApprovedResources, loadUploadedResources]);
   const showDialog = Boolean(preview);
   const allYoutubeVideos = youtubeResources;
   const selectedVideoSection = videoSections.find(section => section.id === selectedVideoUnit) ?? null;
   const selectedUnitVideos = selectedVideoSection ? languageFilteredVideos(selectedVideoSection.videos, language).filter(video => !query.trim() || `${video.title} ${video.channel ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())) : [];
   const selectedUnitResources = selectedUnitVideos.map(youtubeResource);
-  const displayedResources = category === 'All' ? filtered.filter(resource => !('youtubeId' in resource && resource.youtubeId)) : filtered;
+  const existingYoutubeIds = new Set(videoSections.flatMap(section => section.videos.map(video => video.id)));
+  const displayedResources = category === 'All' ? filtered.filter(resource => !('youtubeId' in resource && resource.youtubeId && existingYoutubeIds.has(resource.id))) : filtered;
   return <div className="app content-app" data-sidebar-collapsed={collapsed}>
     <Sidebar activePage="Content Library" />
     <main className="main content-main"><Topbar title="Content Library" description="Browse and access learning resources in one place." />
+      {canManageContentLibrary(getSession()?.userId) && <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1.5 }}><Button variant="contained" onClick={() => { window.location.hash = '/content-library/add'; }} sx={{ textTransform: 'none', fontWeight: 700 }}>Add Content</Button></Box>}
       <section className="browser" aria-labelledby="browse-heading"><div className="browser-head"><div><h2 id="browse-heading">Browse resources</h2><p>Select a category or search by title, file name, or tag.</p></div>
         <div className="browser-tools"><div className="language-filter"><label htmlFor="content-language">Language</label><select id="content-language" value={language} onChange={event => setLanguage(event.target.value)}>{languages.map(item => <option key={item} value={item}>{item}</option>)}</select></div><div className="search"><label htmlFor="content-search">Search content</label><input id="content-search" type="search" placeholder="Search content" value={query} onChange={event => setQuery(event.target.value)} /></div></div>
       </div>
