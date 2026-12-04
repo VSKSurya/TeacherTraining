@@ -68,7 +68,7 @@ function AppContent() {
     const pages: Record<string, string> = {
       '/login': 'Sign In', '/privacy-policy': 'Privacy Policy', '/consent-form': 'Consent Form', '/register': 'Open Registration', '/recover-trainee': 'Recover Trainee ID',
       '/projects': 'Projects', '/training-plans': 'Training Plans', '/batches': 'Batches',
-      '/upload-trainees': 'Upload Trainees',
+      '/upload-trainees': 'Assign Trainees',
       '/registration-requests': 'Registration Requests', '/trainers': 'Trainer Directory', '/trainer-evidence': 'Trainer Evidence', '/trainee-evidence': 'Training Evidence', '/upload-documents': 'Training Evidence', '/change-password': 'Change Password',
       '/attendance': 'Attendance', '/holiday-master': 'Holiday Master',
       '/content-library': 'Learning Library', '/content-library/add': 'Add Content Library', '/assessments': 'Assessments and Feedback',

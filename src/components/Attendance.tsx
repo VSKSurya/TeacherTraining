@@ -9,7 +9,7 @@ import { ReportFilterPanel, type FilterSpec, type ReportFilters } from '../repor
 import { downloadExcelWorkbook } from '../reports/exportExcel';
 
 type Row = Record<string, unknown>;
-type Project = Row & { id: string; name: string; code?: string; assignedUsers?: string[] };
+type Project = Row & { id: string; name: string; code?: string; assignedUsers?: string[]; phases?: { id: string; name: string; sequence: number }[] };
 type Batch = Row & { id: string; uniqueId?: string; projectId?: string; batchCode?: string; name?: string; trainerCode?: string; trainingDates?: string[]; trainingStartDate?: string; trainingDuration?: number };
 type Trainee = Row & { id?: string; traineeId?: string; participantId?: string; userId?: string; name?: string; traineeName?: string; participantName?: string; batchId?: string; batchCode?: string; status?: string };
 type Mark = { id: string; projectId: string; batchId: string; batchCode: string; trainingDate: string; traineeId: string; traineeName: string; status: 'Present' | 'Absent'; markedBy: string; markedAt: string; updatedBy?: string; updatedAt?: string };
@@ -78,39 +78,32 @@ export default function Attendance() {
   const authorizedProjects = projects.filter(project => globalAdmin || (project.assignedUsers ?? []).includes(session?.userId ?? ''));
   const projectOptions = role === 'trainer' ? projects.filter(project => batches.some(batch => batch.projectId === project.id && text(batch.trainerCode).toLowerCase() === session?.userId.toLowerCase())) : authorizedProjects;
   const projectBatches = batches.filter(batch => projectOptions.some(project => project.id === batch.projectId) && (role !== 'trainer' || text(batch.trainerCode).toLowerCase() === session?.userId.toLowerCase()));
-  const filterBatches = projectBatches.filter(batch => !filters.project || batch.projectId === filters.project);
-  const batchIdOptions = filterBatches.map(batch => {
-    const batchId = text(batch.batchCode || batch.name || batch.uniqueId || batch.id);
-    return { label: batchId, value: batch.id };
-  }).filter(option => option.value).sort((a, b) => a.label.localeCompare(b.label));
+  const selectedProject = projects.find(project => project.id === filters.project);
+  const phaseOptions = (selectedProject?.phases ?? []).map(phase => ({ label: phase.name, value: phase.id }));
+  const filterBatches = projectBatches.filter(batch => (!filters.project || batch.projectId === filters.project) && (!filters.phase || batch.phaseId === filters.phase));
   const filterOptions = (key: string, label: (batch: Batch) => string) => [...new Set(filterBatches.map(label).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map(value => ({ label: value, value: key === 'plan' ? value : value }));
   const filterFields: FilterSpec[] = [
-    { key: 'project', label: 'Project', type: 'select', placeholder: 'All projects', options: projectOptions.map(item => ({ label: item.name, value: item.id })) },
-    { key: 'query', label: 'Batch ID', type: 'searchable-select', placeholder: 'Search batch ID', options: batchIdOptions, disabled: !filterBatches.length },
-    { key: 'phase', label: 'Phase', type: 'select', placeholder: 'All phases', options: filterOptions('phase', item => text(item.phaseName ?? item.phase) || text(item.phaseId)) },
     { key: 'state', label: 'State', type: 'select', placeholder: 'All states', options: filterOptions('state', item => text(item.state)) },
     { key: 'district', label: 'District', type: 'select', placeholder: filters.state ? 'All districts' : 'Select a state first', disabled: !filters.state, options: filterOptions('district', item => filters.state && text(item.state) === filters.state ? text(item.district) : '') },
     { key: 'school', label: 'School / UDISE', type: 'select', placeholder: filters.district ? 'All schools' : 'Select a district first', disabled: !filters.district, options: filterBatches.filter(item => text(item.state) === filters.state && text(item.district) === filters.district).map(item => { const value = text(item.schoolUdiseVenue ?? item.venueUdise ?? item.udise); return { label: `${text(item.schoolName ?? item.location ?? item.name)} · ${value}`, value }; }).filter(item => item.value) },
     { key: 'plan', label: 'Training Plan', type: 'select', placeholder: 'All training plans', options: filterOptions('plan', item => text(item.trainingPlanName ?? item.planName ?? item.trainingPlanCode)) },
     { key: 'trainer', label: 'Trainer Name', type: 'select', placeholder: 'All trainers', options: filterOptions('trainer', item => text(item.trainerName ?? item.trainerCode)) },
-    { key: 'from', label: 'From Start Date', type: 'date' }, { key: 'to', label: 'To Start Date', type: 'date' },
+    { key: 'from', label: 'From Batch End Date', type: 'date' }, { key: 'to', label: 'To Batch End Date', type: 'date' },
     { key: 'status', label: 'Status', type: 'select', placeholder: 'All statuses', options: filterOptions('status', item => text(item.status) || 'Scheduled') },
   ];
   const filteredBatches = filterBatches.filter(item => {
-    const query = filters.query.trim().toLowerCase();
-    const batchId = `${text(item.batchCode)} ${text(item.uniqueId)} ${text(item.name)} ${item.id}`.toLowerCase();
-    const start = text(item.trainingStartDate).slice(0, 10);
-    return (!query || batchId.includes(query)) && (!filters.phase || text(item.phaseName ?? item.phase ?? item.phaseId) === filters.phase) && (!filters.state || text(item.state) === filters.state) && (!filters.district || text(item.district) === filters.district) && (!filters.school || text(item.schoolUdiseVenue ?? item.venueUdise ?? item.udise) === filters.school) && (!filters.plan || text(item.trainingPlanName ?? item.planName ?? item.trainingPlanCode) === filters.plan) && (!filters.trainer || text(item.trainerName ?? item.trainerCode) === filters.trainer) && (!filters.from || start >= filters.from) && (!filters.to || start <= filters.to) && (!filters.status || (text(item.status) || 'Scheduled') === filters.status);
+    const end = text(item.trainingEndAuto ?? item.trainingEndDate ?? item.trainingStartDate).slice(0, 10);
+    return (!filters.state || text(item.state) === filters.state) && (!filters.district || text(item.district) === filters.district) && (!filters.school || text(item.schoolUdiseVenue ?? item.venueUdise ?? item.udise) === filters.school) && (!filters.plan || text(item.trainingPlanName ?? item.planName ?? item.trainingPlanCode) === filters.plan) && (!filters.trainer || text(item.trainerName ?? item.trainerCode) === filters.trainer) && (!filters.from || end >= filters.from) && (!filters.to || end <= filters.to) && (!filters.status || (text(item.status) || 'Scheduled') === filters.status);
   });
   const changeFilter = (key: string, value: string) => {
-    if (key === 'project') {
+    if (key === 'project' || key === 'phase') {
       setSelectedBatch('');
       setSelectedDate('');
       setDraft({});
     }
-    setFilters(current => ({ ...current, [key]: value, ...(key === 'project' ? { query: '' } : {}), ...(key === 'state' ? { district: '', school: '' } : {}), ...(key === 'district' ? { school: '' } : {}) }));
+    setFilters(current => ({ ...current, [key]: value, ...(key === 'project' ? { phase: '', query: '' } : {}), ...(key === 'state' ? { district: '', school: '' } : {}), ...(key === 'district' ? { school: '' } : {}) }));
   };
-  const clearFilters = () => setFilters({ query: '', project: '', phase: '', state: '', district: '', school: '', plan: '', trainer: '', from: '', to: '', status: '' });
+  const clearFilters = () => { setFilters({ query: '', project: '', phase: '', state: '', district: '', school: '', plan: '', trainer: '', from: '', to: '', status: '' }); setSelectedBatch(''); setSelectedDate(''); setDraft({}); };
   const downloadBatchAttendance = async (target: Batch) => {
     const trainingDays = datesFor(target);
     const roster = registrations.filter(row => batchMatchesRecord(target, row) && (row.approved === true || ['approved', 'confirmed', 'enrolled'].includes(text(row.status ?? row.registrationStatus ?? row.approvalStatus).toLowerCase())));
@@ -276,8 +269,6 @@ export default function Attendance() {
     setDraft({});
     setReason('');
     setNotice('');
-    const selected = projectBatches.find(item => item.id === value);
-    if (selected) changeFilter('query', selected.id);
   }
   function changeDate(value: string) {
     if (value > businessDateNow()) { setNotice(`Future attendance is not allowed. Today's business date is ${fmtDate(businessDateNow())} (${BUSINESS_TIME_ZONE}).`); return; }
@@ -316,6 +307,14 @@ export default function Attendance() {
 
   return <div className="app"><Sidebar activePage="Attendance" /><main className="main"><Topbar title="Attendance" description="Record and review attendance for each trainee and training date." />
     <Box sx={{ width: '100%', maxWidth: 1440, minWidth: 0, mx: 'auto', pb: 3, boxSizing: 'border-box' }}>
+      <Paper elevation={0} sx={{ p: { xs: 1.5, md: 2 }, bgcolor: '#fafafa', borderRadius: 2, mb: 2 }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,minmax(0,1fr))' }, gap: 1.5 }}>
+          <TextField select required label="Project" value={filters.project} onChange={event => changeFilter('project', event.target.value)}><MenuItem value="">Select project</MenuItem>{projectOptions.map(project => <MenuItem key={project.id} value={project.id}>{project.name}</MenuItem>)}</TextField>
+          <TextField select required label="Project Phase" value={filters.phase} disabled={!filters.project} onChange={event => changeFilter('phase', event.target.value)}><MenuItem value="">Select phase</MenuItem>{phaseOptions.map(phase => <MenuItem key={phase.value} value={phase.value}>{phase.label}</MenuItem>)}</TextField>
+          <TextField select required label="Select Batch" value={selectedBatch} disabled={!filters.project || !filters.phase} onChange={event => changeBatch(event.target.value)}><MenuItem value="">Select batch</MenuItem>{filteredBatches.map(item => { const startDate = text(item.trainingStartDate).slice(0, 10); const endDate = text(item.trainingEndAuto ?? item.trainingEndDate ?? item.trainingStartDate).slice(0, 10); return <MenuItem key={item.id} value={item.id}>{text(item.batchCode || item.name || item.id)} · {fmtDate(startDate)} to {fmtDate(endDate)}</MenuItem>; })}</TextField>
+          <TextField select required label="Training Day" value={selectedDate} disabled={!selectedBatch} onChange={event => changeDate(event.target.value)}><MenuItem value="">Select training day</MenuItem>{trainingDates.map((date, index) => <MenuItem key={date} value={date} disabled={date > businessToday}>Day {index + 1} · {fmtDate(date)}{date > businessToday ? ' (Future date)' : ''}</MenuItem>)}</TextField>
+        </Box>
+      </Paper>
       <Paper elevation={0} sx={{ p: { xs: 1.5, md: 2 }, border: '1px solid #e3ebf3', borderRadius: 2, mb: 2 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 1.5 }}><Box><Typography variant="h6" fontWeight={750}>Batch Register</Typography><Typography variant="body2" color="text.secondary">Select a batch to view or record its attendance.</Typography></Box><Stack direction="row" spacing={1} alignItems="center"><Chip size="small" label={`${filteredBatches.length} batch${filteredBatches.length === 1 ? '' : 'es'}`} /><button type="button" className="filter-trigger" aria-expanded={Boolean(filterAnchor)} onClick={event => setFilterAnchor(event.currentTarget)}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/><circle cx="8" cy="6" r="2" fill="white" stroke="currentColor" strokeWidth="1.8"/><circle cx="15" cy="12" r="2" fill="white" stroke="currentColor" strokeWidth="1.8"/></svg>Filters{Object.values(filters).filter(Boolean).length > 0 && <span className="filter-count visible">{Object.values(filters).filter(Boolean).length}</span>}</button></Stack></Box>
         <Popover disablePortal open={Boolean(filterAnchor)} anchorEl={filterAnchor} onClose={() => setFilterAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}><Box className="report-app"><Box className="dashboard-filter-popup" sx={{ width: { xs: 'calc(100vw - 24px)', sm: 980 }, maxWidth: 'calc(100vw - 24px)', p: 1 }}><ReportFilterPanel fields={filterFields} values={filters} onChange={changeFilter} onClear={clearFilters} onClose={() => setFilterAnchor(null)} dashboardStyle /></Box></Box></Popover>
@@ -327,10 +326,7 @@ export default function Attendance() {
         {actionBatch && canMarkBatch(actionBatch) && <MenuItem onClick={() => { setActionAnchor(null); uploadInputRef.current?.click(); }}><Stack direction="row" spacing={1.25} alignItems="center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L8 8m4-4 4 4M5 15v4h14v-4"/></svg><span>Upload</span></Stack></MenuItem>}
       </Menu>
       {batch && <Paper elevation={0} sx={{ p: { xs: 1.5, md: 2 }, border: '1px solid #e3ebf3', borderRadius: 2, mb: 2 }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems="stretch">
-          <Box sx={{ flex: 1, minWidth: 0 }}><Typography variant="subtitle1" fontWeight={750}>{batch.batchCode || batch.name || batch.id}</Typography><Typography variant="body2" color="text.secondary">{projects.find(project => project.id === batch.projectId)?.name || 'Project'} · {text(batch.trainingPlanName ?? batch.planName ?? batch.trainingPlanCode) || 'Training batch'}</Typography></Box>
-          <TextField select label="Training date" value={selectedDate} onChange={event => changeDate(event.target.value)} sx={{ flex: 1 }}><MenuItem value="">Select a training date</MenuItem>{trainingDates.map(date => <MenuItem key={date} value={date} disabled={date > businessToday}>{fmtDate(date)}{date > businessToday ? ' (Future date)' : ''}</MenuItem>)}</TextField>
-        </Stack>
+        <Box sx={{ minWidth: 0 }}><Typography variant="subtitle1" fontWeight={750}>{batch.batchCode || batch.name || batch.id}</Typography><Typography variant="body2" color="text.secondary">{projects.find(project => project.id === batch.projectId)?.name || 'Project'} · {text(batch.trainingPlanName ?? batch.planName ?? batch.trainingPlanCode) || 'Training batch'}</Typography></Box>
         {trainingDates.length === 0 && <Alert severity="warning" sx={{ mt: 2 }}>This batch has no scheduled training dates. Add training dates to the batch before recording attendance.</Alert>}
         {!canEnter && <Alert severity="error" sx={{ mt: 2 }}>You are not authorized to mark attendance for this batch. Only its assigned trainer or an authorized project user may record attendance.</Alert>}
       </Paper>}
