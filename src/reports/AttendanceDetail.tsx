@@ -42,7 +42,7 @@ export default function AttendanceDetail({ batch, onBack }: { batch: AttendanceB
     ['Venue Address', `${batch.block}, ${batch.district}, ${batch.state}`], ['State', batch.state], ['District', batch.district],
     ['Block', batch.block], ['Trainer Name', batch.trainer], ['Training Start Date', formatDate(batch.startDate)],
     ['Training End Date', batch.endDate ? formatDate(batch.endDate) : '—'], ['Users registered', batch.registered],
-    ['No. of users Present all days', batch.presentAllDays], ['No. of users Absent on days', batch.absentUsers],
+    ['No. of Trainee Present', batch.presentAllDays], ['No. of Trainee Absent', batch.absentUsers],
   ] as const;
 
   return <section className="attendance-detail" aria-labelledby="attendance-detail-title">

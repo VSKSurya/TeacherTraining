@@ -315,22 +315,41 @@ function TrainingSummary() {
 
 type AttendanceRecord = AttendancePersonDetail & { batch: string; batchIndex: number; participant: 'Teacher' | 'Student'; plan: string; udise: string; school: string; state: string; district: string; block: string; trainer: string; date: Date; totalTrainingDays: number };
 type AttendanceSummary = AttendanceBatchDetail & { batchIndex: number; plan: string; totalPresent: number; totalPossible: number };
-const attendanceTrainingDays = 4;
-const firstNames = ['Aarav', 'Aditi', 'Ananya', 'Arjun', 'Divya', 'Farhan', 'Ishita', 'Kiran', 'Lakshmi', 'Manoj', 'Nisha', 'Pavan', 'Priya', 'Rahul', 'Sana', 'Sanjay', 'Sita', 'Varun', 'Vijay', 'Zoya'];
-const lastNames = ['Rao', 'Sharma', 'Kumar', 'Reddy', 'Nair', 'Patel', 'Das', 'Singh', 'Iyer', 'Khan', 'Devi', 'Joshi', 'Menon', 'Gupta', 'Naidu', 'Pillai'];
-const attendanceRows: AttendanceRecord[] = batchRecords.filter(batch => batch.status !== 'Scheduled').flatMap(batch => Array.from({ length: batch.participant === 'Teacher' ? batch.teacherParticipants : batch.studentParticipants }, (_, personIndex) => {
-  const first = firstNames[(batch.index + personIndex * 3) % firstNames.length];
-  const last = lastNames[(batch.index * 5 + personIndex * 7) % lastNames.length];
-  const participantAttendance = batch.dashboardStatus === 'Scheduled' ? 0 : Math.max(0, Math.min(100, batch.dashboardAttendance + (batch.participant === 'Teacher' ? 2 : -2)));
-  const days = Array.from({ length: attendanceTrainingDays }, (_, dayIndex) => ((batch.index * 11 + personIndex * 29 + dayIndex * 17) % 100) < participantAttendance);
-  const userId = `user${String(personIndex + 1).padStart(3, '0')}`;
-  return {
-    batch: batch.batch, batchIndex: batch.index, participant: batch.participant, plan: asPlanLabel(batch.plan), udise: batch.udise, school: batch.school,
-    state: batch.state, district: batch.district, block: batch.block, trainer: batch.trainer, date: batch.startDate,
-    totalTrainingDays: attendanceTrainingDays, userId, name: `${first} ${last}`, mobileMasked: `98xxxx${980 + personIndex}`,
-    emailMasked: `us******${personIndex + 1}@hxxx.co`, days, daysPresent: days.filter(Boolean).length,
-  };
-}));
+type StoredRow = Record<string, unknown>;
+const storedRows = (key: string): StoredRow[] => { try { const value: unknown = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(value) ? value.filter(row => row && typeof row === 'object') as StoredRow[] : []; } catch { return []; } };
+const storedText = (row: StoredRow, ...keys: string[]) => { for (const key of keys) if (typeof row[key] === 'string' && row[key]) return row[key] as string; return ''; };
+const maskEmail = (email: string) => { const [name, domain, ...rest] = email.split('@'); return domain && !rest.length ? `${name.slice(0, 1)}***@${domain}` : email ? '***' : '—'; };
+function readAttendanceRows(): AttendanceRecord[] {
+  const marks = storedRows('teacher-training-attendance-records');
+  const registrations = storedRows('teacher-training-registrations');
+  const batches = storedRows('teacher-training-batch-plan-uses');
+  const batchIds = new Set(marks.map(row => storedText(row, 'batchId', 'batchCode')).filter(Boolean));
+  return [...batchIds].flatMap((batchId, batchIndex) => {
+    const batchMarks = marks.filter(mark => storedText(mark, 'batchId', 'batchCode') === batchId);
+    const batch = batches.find(row => [storedText(row, 'id'), storedText(row, 'uniqueId'), storedText(row, 'batchCode')].includes(batchId));
+    const dates = [...new Set(batchMarks.map(mark => storedText(mark, 'trainingDate', 'date').slice(0, 10)).filter(Boolean))].sort();
+    const people = new Map<string, StoredRow[]>();
+    batchMarks.forEach(mark => { const id = storedText(mark, 'traineeId', 'userId', 'participantId'); if (id) people.set(id, [...(people.get(id) ?? []), mark]); });
+    return [...people.entries()].map(([id, personMarks]) => {
+      const registration = registrations.find(row => storedText(row, 'batchId', 'batchCode') === batchId && [storedText(row, 'id'), storedText(row, 'traineeId'), storedText(row, 'participantId'), storedText(row, 'userId')].includes(id));
+      const markByDate = new Map(personMarks.map(mark => [storedText(mark, 'trainingDate', 'date').slice(0, 10), storedText(mark, 'status').toLowerCase() === 'present']));
+      const days = dates.map(date => markByDate.get(date) === true);
+      const teacher = /teacher/i.test(storedText(batch ?? {}, 'participantType', 'participant', 'audience'));
+      const matched = batchRecords.find(row => row.batch === storedText(batch ?? {}, 'batchCode', 'name'));
+      const startDate = dates[0] ? new Date(`${dates[0]}T00:00:00`) : new Date();
+      return {
+        batch: storedText(batch ?? {}, 'batchCode', 'name') || batchId, batchIndex: matched?.index ?? batchIndex,
+        participant: teacher ? 'Teacher' as const : 'Student' as const, plan: storedText(batch ?? {}, 'trainingPlanName', 'planName', 'trainingPlan') || '—',
+        udise: storedText(batch ?? {}, 'schoolUdiseVenue', 'venueUdise', 'udise') || '—', school: storedText(batch ?? {}, 'schoolName', 'location', 'name') || '—',
+        state: storedText(batch ?? {}, 'state') || '—', district: storedText(batch ?? {}, 'district') || '—', block: storedText(batch ?? {}, 'block') || '—',
+        trainer: storedText(batch ?? {}, 'trainerName', 'trainerCode') || '—', date: startDate, totalTrainingDays: dates.length,
+        userId: id, name: storedText(registration ?? personMarks[0], 'traineeName', 'participantName', 'name') || id,
+        mobileMasked: storedText(registration ?? {}, 'mobile') || '—', emailMasked: maskEmail(storedText(registration ?? {}, 'email', 'emailId')),
+        days, daysPresent: days.filter(Boolean).length,
+      };
+    });
+  });
+}
 
 function AttendanceReport() {
   const audience = useSelector((state: RootState) => state.dashboard.audience);
@@ -340,11 +359,12 @@ function AttendanceReport() {
   const [filterAnchor, setFilterAnchor] = useState<HTMLElement | null>(null);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<AttendanceSummary | null>(null);
+  const attendanceRows = useMemo(() => readAttendanceRows(), []);
   useEffect(() => { setPage(1); setSelected(null); }, [audience, selectedPhase]);
   const districts = useMemo(() => reportDistrictOptions(filters.state), [filters.state]);
   const batchRows = useMemo<AttendanceSummary[]>(() => {
     const groups = new Map<number, AttendanceRecord[]>();
-    const selectedRows = ernetLogin ? attendanceRows.filter(record => record.participant === audience && (!selectedPhase || batchRecords[record.batchIndex]?.phase === `Phase ${selectedPhase}`)) : attendanceRows;
+    const selectedRows = ernetLogin ? attendanceRows.filter(record => (audience === 'Teacher' ? record.participant === 'Teacher' : audience === 'Student' ? record.participant === 'Student' : true) && (!selectedPhase || batchRecords[record.batchIndex]?.phase === `Phase ${selectedPhase}`)) : attendanceRows;
     for (const record of selectedRows) groups.set(record.batchIndex, [...(groups.get(record.batchIndex) ?? []), record]);
     return [...groups.entries()].map(([batchIndex, users]) => {
       const first = users[0];
@@ -352,7 +372,7 @@ function AttendanceReport() {
       const totalPossible = users.length * first.totalTrainingDays;
       return {
         batchIndex, batch: first.batch, plan: first.plan, udise: first.udise, school: first.school, state: first.state,
-        district: first.district, block: first.block, trainer: first.trainer, startDate: first.date, endDate: batchRecords[batchIndex]?.endDate ?? null,
+        district: first.district, block: first.block, trainer: first.trainer, startDate: first.date, endDate: first.totalTrainingDays > 1 ? new Date(first.date.getTime() + (first.totalTrainingDays - 1) * 86400000) : null,
         totalTrainingDays: first.totalTrainingDays, registered: users.length,
         presentAllDays: users.filter(user => user.daysPresent === first.totalTrainingDays).length,
         absentUsers: users.filter(user => user.daysPresent < first.totalTrainingDays).length,
@@ -378,8 +398,8 @@ function AttendanceReport() {
     { key: 'registered', label: 'Registered', align: 'right' },
     { key: 'startDate', label: 'Training Start Date', render: row => formatDate(row.startDate) },
     { key: 'totalTrainingDays', label: 'Total Training Days', align: 'right' },
-    { key: 'presentAllDays', label: 'No. of users Present all days', align: 'right' },
-    { key: 'absentUsers', label: 'No. of users Absent on days', align: 'right' },
+    { key: 'presentAllDays', label: 'No. of Trainee Present', align: 'right' },
+    { key: 'absentUsers', label: 'No. of Trainee Absent', align: 'right' },
     { key: 'attendance', label: 'Attendance %', align: 'right', render: row => `${row.attendance.toFixed(1)}%` },
     { key: 'viewDetails', label: 'View Details', render: row => <button className='action-button' type='button' onClick={() => setSelected(row)}>View Details</button> },
   ];
