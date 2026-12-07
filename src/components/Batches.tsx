@@ -192,7 +192,8 @@ export default function Batches() {
   const [editError, setEditError] = useState('');
   const canImport = Boolean(session && adminRoles.has(session.role));
   const sponsorAdmin = session?.role === 'sponsor-admin';
-  const authorizedProjects = projects.filter(project => session?.role === 'schoolnet-super-admin' || session?.role === 'sponsor-admin' || project.assignedUsers.includes(session?.userId ?? ''));
+  const trainerProjectIds = new Set(session?.role === 'trainer' ? batches.filter(batch => batch.trainerCode?.toLowerCase() === session.userId.toLowerCase()).map(batch => batch.projectId) : []);
+  const authorizedProjects = projects.filter(project => session?.role === 'schoolnet-super-admin' || session?.role === 'sponsor-admin' || project.assignedUsers?.includes(session?.userId ?? '') || (session?.role === 'trainer' && trainerProjectIds.has(project.id)));
 
   function validateRows(rawRows: Record<string, string>[], uploadedHeaders: string[]) {
     const rows: ValidationRow[] = [];
@@ -458,7 +459,7 @@ export default function Batches() {
   const rowsForImport = validation.filter(row => row.batch && !invalidProjectIds.has(row.batch.projectId));
   const districtOptions = filter.state ? [...new Set(kgbvSchools.filter(school => school.state === filter.state).map(school => school.district))].sort((a, b) => a.localeCompare(b)) : [];
   const schoolOptions = filter.state && filter.district ? kgbvSchools.filter(school => school.state === filter.state && school.district === filter.district) : [];
-  const visibleBatches = batches.filter(batch => authorizedProjects.some(project => project.id === batch.projectId)).map(batch => {
+  const visibleBatches = batches.filter(batch => session?.role === 'trainer' ? batch.trainerCode?.toLowerCase() === session.userId.toLowerCase() : authorizedProjects.some(project => project.id === batch.projectId)).map(batch => {
     const project = projects.find(item => item.id === batch.projectId); const association = associations.find(item => item.id === batch.projectPlanAssociationId); const plan = plans.find(item => item.id === association?.trainingPlanId);
     return { ...batch, projectName: project?.name ?? 'Unavailable project', planName: plan?.name ?? 'Unavailable plan', hasDependents: readDependentRecords(batch), attendanceSummary: calculateAttendance([batch], registrations, attendanceRecords, attendanceExclusions) };
   }).filter(batch => {

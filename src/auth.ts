@@ -50,8 +50,8 @@ const ROLE_MENUS: Record<UserRole, readonly MenuKey[]> = {
   'schoolnet-project-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'certificates', 'mis-reports', 'trainer-repository', 'trainer-evidence'],
   'state-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'upload-trainees', 'attendance', 'assessment-feedback', 'mis-reports', 'trainer-repository', 'trainer-evidence'],
   'school-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'trainer-repository'],
-  trainer: ['dashboard', 'projects', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'trainer-repository', 'upload-documents'],
-  trainee: ['dashboard', 'projects', 'content-library', 'assessments', 'assessment-feedback', 'certificates', 'trainee-evidence'],
+  trainer: ['dashboard', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'trainer-repository', 'upload-documents'],
+  trainee: ['dashboard', 'content-library', 'assessments', 'assessment-feedback', 'certificates', 'trainee-evidence'],
   'reporting-audit-user': ['dashboard', 'projects', 'mis-reports'],
 };
 

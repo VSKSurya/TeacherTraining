@@ -44,10 +44,13 @@ export function Sidebar({ activePage = 'Dashboard' }: { activePage?: AppPage }) 
   if (activePage in reportLinks) html = html.replace('<summary class="side-link">', '<summary class="side-link active">');
   const menuByLabel: Record<string, MenuKey> = {
     Dashboard: 'dashboard', Projects: 'projects', 'Training Plans': 'training-plans', Batches: 'batches',
-    'Assign Trainees': 'upload-trainees', Attendance: 'attendance', 'Content Library': 'content-library', Assessments: 'assessments',
+    'Assign Trainees': 'upload-trainees', 'Mark Attendance': 'attendance', 'Content Library': 'content-library', Assessments: 'assessments',
     Certificates: 'certificates', 'MIS Reports': 'mis-reports', 'Holiday Master': 'holiday-master', 'Trainer Directory': 'trainer-repository', 'Uploaded Documents': 'trainer-evidence', 'Upload Documents': 'upload-documents', 'Training Evidence': 'trainee-evidence',
   };
   const sidebarDocument = new DOMParser().parseFromString(html, 'text/html');
+  const attendanceLink = sidebarDocument.querySelector<HTMLAnchorElement>('.side-nav > a[href="#/attendance"]');
+  const attendanceLabel = attendanceLink?.querySelector('span');
+  if (attendanceLabel) attendanceLabel.textContent = 'Mark Attendance';
   const batchesLink = sidebarDocument.querySelector<HTMLAnchorElement>('.side-nav > a[href="#/batches"]');
   if (batchesLink) {
     const uploadLink = sidebarDocument.createElement('a');
