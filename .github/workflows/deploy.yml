@@ -16,6 +16,7 @@ jobs:
   build:
     permissions:
       contents: read
+      pages: write
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -31,6 +32,10 @@ jobs:
         env:
           VITE_CONSENT_API: ${{ vars.VITE_CONSENT_API }}
         run: npm run build
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - name: Add single-page app fallback
         run: cp dist/index.html dist/404.html
       - name: Publish test case document
