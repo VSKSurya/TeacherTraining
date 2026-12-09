@@ -194,6 +194,7 @@ export default function Batches() {
   const sponsorAdmin = session?.role === 'sponsor-admin';
   const trainerProjectIds = new Set(session?.role === 'trainer' ? batches.filter(batch => batch.trainerCode?.toLowerCase() === session.userId.toLowerCase()).map(batch => batch.projectId) : []);
   const authorizedProjects = projects.filter(project => session?.role === 'schoolnet-super-admin' || session?.role === 'sponsor-admin' || project.assignedUsers?.includes(session?.userId ?? '') || (session?.role === 'trainer' && trainerProjectIds.has(project.id)));
+  const phaseHasBatch = (projectId: string, phaseId: string, excludeBatchId?: string) => batches.some(batch => batch.id !== excludeBatchId && batch.projectId === projectId && batch.phaseId === phaseId);
 
   function validateRows(rawRows: Record<string, string>[], uploadedHeaders: string[]) {
     const rows: ValidationRow[] = [];
@@ -270,6 +271,10 @@ export default function Batches() {
         const phase = project?.phases?.find(item => item.id === values.Project_Phase.trim() || item.name.toLowerCase() === values.Project_Phase.trim().toLowerCase());
         if (!phase) errors.push(`Project_Phase “${values.Project_Phase}” is not a phase of project ${projectCode}.`); else phaseId = phase.id;
       }
+      if (project && phaseId) {
+        const occupiedPhase = [...prior, ...rows.flatMap(item => item.batch ? [item.batch] : [])].find(item => item.projectId === project.id && item.phaseId === phaseId);
+        if (occupiedPhase) errors.push(`Phase ${values.Project_Phase} already has batch ${occupiedPhase.batchCode ?? occupiedPhase.id}. Keep all training dates in that batch; only one batch is allowed per project phase.`);
+      }
       let deliveryMode = values.Delivery_Mode.trim();
       if (deliveryMode && !['Classroom', 'Online', 'Hybrid'].includes(deliveryMode)) errors.push('Delivery_Mode must be Classroom, Online, or Hybrid.');
       if (deliveryMode && plan && deliveryMode !== plan.type) errors.push(`Delivery_Mode ${deliveryMode} does not match training plan type ${plan.type}.`);
@@ -337,6 +342,7 @@ export default function Batches() {
     const plan = plans.find(item => item.code === manualDraft.planCode);
     const linkedPlan = Boolean(project && plan && associations.some(item => item.projectId === project.id && item.trainingPlanId === plan.id && item.status === 'Active'));
     if (step === 0 && (!project || !phase || !linkedPlan || !Number.isInteger(Number(manualDraft.batchCapacity)) || Number(manualDraft.batchCapacity) < 1)) { setManualError('Choose an active project, phase, and linked training plan, and enter a positive batch capacity.'); return false; }
+    if (step === 0 && project && phase && phaseHasBatch(project.id, phase.id, manualEditingBatch?.id)) { setManualError(`Phase “${phase.name}” already has a batch. Add all training dates to that batch instead of creating another one.`); return false; }
     if (step === 1) {
       const duration = Number(manualDraft.duration);
       if (!manualDraft.startDate || !manualDraft.state || !Number.isInteger(duration) || duration < 1 || manualDraft.startTime >= manualDraft.endTime) { setManualError('Enter a start date, state holiday calendar, valid duration, and an end time later than the start time.'); return false; }
@@ -635,7 +641,7 @@ export default function Batches() {
         <Box component="fieldset" disabled={manualViewingBatch} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
         {manualStep === 0 && <><Typography variant="h6" sx={{ mb: 1.5 }}>Project and Training Information</Typography><Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,minmax(0,1fr))', lg: 'repeat(3,minmax(0,1fr))' }, gap: 1.5 }}>
           <TextField select required label="Project" value={manualDraft.projectId} onChange={event => setManualDraft({ ...manualDraft, projectId: event.target.value, phaseId: '', planCode: '' })}><MenuItem value="">Select project</MenuItem>{authorizedProjects.filter(item => item.status === 'Active').map(item => <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>)}</TextField>
-          <TextField select required label="Project Phase" value={manualDraft.phaseId} disabled={!manualDraft.projectId} onChange={event => setManualDraft({ ...manualDraft, phaseId: event.target.value })}><MenuItem value="">Select phase</MenuItem>{(authorizedProjects.find(item => item.id === manualDraft.projectId)?.phases ?? []).map(item => <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>)}</TextField>
+          <TextField select required label="Project Phase" value={manualDraft.phaseId} disabled={!manualDraft.projectId} onChange={event => setManualDraft({ ...manualDraft, phaseId: event.target.value })}><MenuItem value="">Select phase</MenuItem>{(authorizedProjects.find(item => item.id === manualDraft.projectId)?.phases ?? []).map(item => { const occupied = phaseHasBatch(manualDraft.projectId, item.id, manualEditingBatch?.id); return <MenuItem key={item.id} value={item.id} disabled={occupied}>{item.name}{occupied ? ' · Batch already created' : ''}</MenuItem>; })}</TextField>
           <TextField select required label="Training Plan" value={manualDraft.planCode} disabled={!manualDraft.projectId} onChange={event => setManualDraft({ ...manualDraft, planCode: event.target.value })}><MenuItem value="">Select training plan</MenuItem>{plans.filter(plan => plan.status === 'Active' && associations.some(item => item.projectId === manualDraft.projectId && item.trainingPlanId === plan.id && item.status === 'Active')).map(item => <MenuItem key={item.id} value={item.code}>{item.name}</MenuItem>)}</TextField>
           <TextField required type="number" label="Batch Capacity" inputProps={{ min: 1 }} value={manualDraft.batchCapacity} onChange={event => setManualDraft({ ...manualDraft, batchCapacity: event.target.value, ...(!manualDraft.capacityLimit ? { capacity: event.target.value } : {}) })} />
           <TextField select required label="Training Mode" value={manualDraft.trainingMode} onChange={event => setManualDraft({ ...manualDraft, trainingMode: event.target.value as ManualBatchDraft['trainingMode'] })}><MenuItem value="Physical">Physical</MenuItem><MenuItem value="Online">Online</MenuItem><MenuItem value="Hybrid">Hybrid</MenuItem></TextField>
