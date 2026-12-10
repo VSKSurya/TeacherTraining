@@ -30,7 +30,9 @@ jobs:
         run: npm ci
       - name: Build site
         env:
-          VITE_CONSENT_API: ${{ vars.VITE_CONSENT_API }}
+          # GitHub Pages is static hosting; keep consent in browser storage
+          # instead of sending requests to an unavailable API endpoint.
+          VITE_CONSENT_API: ''
         run: npm run build
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
