@@ -2,6 +2,10 @@ export const CONSENT_VERSION = '2026-01';
 export const CONSENT_DECLARATION = 'I consent to the use of my personal and training information to register me for training and to administer training activities, including attendance, assessments, feedback, and certificates, as described in the Privacy Policy.';
 export const CONSENT_RECORDS_KEY = 'teacher-training-consent-records';
 const api = (import.meta.env as ImportMetaEnv & { VITE_CONSENT_API?: string }).VITE_CONSENT_API?.replace(/\/$/, '');
+// Static hosts (including GitHub Pages) cannot provide an API themselves. In
+// that case keep the demo usable by recording consent in this browser, just as
+// the rest of the demo data is stored locally.
+export const CONSENT_LOCAL_ONLY = !api;
 
 export type ConsentRecord = { userId: string; status: 'Accepted' | 'Pending'; version: string; acceptedAt?: string; source?: string };
 
@@ -14,10 +18,7 @@ export function saveLocalConsent(record: ConsentRecord) {
 }
 
 export async function fetchConsentStatus(userId: string): Promise<ConsentRecord | null> {
-  if (!api) {
-    if (!import.meta.env.DEV) throw new Error('Consent service is not configured. Contact your administrator.');
-    return localRecords().find(item => item.userId.toLowerCase() === userId.toLowerCase()) ?? null;
-  }
+  if (!api) return localRecords().find(item => item.userId.toLowerCase() === userId.toLowerCase()) ?? null;
   const response = await fetch(`${api}/status?userId=${encodeURIComponent(userId)}`, { headers: { Accept: 'application/json' } });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.message || 'Could not check your consent status. Try again.');
@@ -28,8 +29,7 @@ export async function fetchConsentStatus(userId: string): Promise<ConsentRecord 
 export async function acceptConsent(userId: string): Promise<ConsentRecord> {
   const record: ConsentRecord = { userId, status: 'Accepted', version: CONSENT_VERSION, acceptedAt: new Date().toISOString() };
   if (!api) {
-    if (!import.meta.env.DEV) throw new Error('Consent service is not configured. Your consent was not saved.');
-    saveLocalConsent({ ...record, source: 'development' });
+    saveLocalConsent({ ...record, source: 'browser-local' });
     return record;
   }
   const response = await fetch(`${api}/accept`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(record) });

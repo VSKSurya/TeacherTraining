@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Box, Button, Checkbox, Container, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Link, Paper, Stack, Typography } from '@mui/material';
 import { getSession, signOut } from '../auth';
 import TraineeDashboard from './TraineeDashboard';
-import { acceptConsent, CONSENT_DECLARATION, CONSENT_VERSION, fetchConsentStatus, type ConsentRecord } from '../consent';
+import { acceptConsent, CONSENT_DECLARATION, CONSENT_LOCAL_ONLY, CONSENT_VERSION, fetchConsentStatus, type ConsentRecord } from '../consent';
 
 const base = import.meta.env.BASE_URL;
 const TRAINEES_KEY = 'teacher-training-trainees';
@@ -78,6 +78,7 @@ export function TraineeConsentGate({ children }: { children?: ReactNode }) {
       <DialogContent>
         <Stack spacing={2}>
           <Typography>{CONSENT_DECLARATION}</Typography>
+          {CONSENT_LOCAL_ONLY && <Alert severity="info">This published demo has no consent server configured. Your choice will be saved in this browser only.</Alert>}
           {error && <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => void checkStatus()} disabled={loading}>Retry</Button>}>{error}</Alert>}
           {loading && <Typography role="status" color="text.secondary">Checking your consent status…</Typography>}
           <FormControlLabel control={<Checkbox checked={checked} onChange={event => setChecked(event.target.checked)} disabled={loading} />} label="I have read and agree to the Consent Form and Privacy Policy." />
