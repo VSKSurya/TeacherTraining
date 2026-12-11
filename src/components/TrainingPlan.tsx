@@ -50,6 +50,7 @@ export default function TrainingPlanPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const authorized = Boolean(session && adminRoles.has(session.role));
+  const showCompletionRules = !session || !/^Demo[23]$/i.test(session.userId.trim());
   const totals = useMemo(() => ({ active: plans.filter(plan => plan.status === 'Active').length, drafts: plans.filter(plan => plan.status === 'Draft').length }), [plans]);
   const dayCount = Math.max(1, Number(days) || 1);
 
@@ -123,7 +124,7 @@ export default function TrainingPlanPage() {
               </Box>)}</Stack>
               {assignments.some(item => item.fromDay > dayCount || item.toDay > dayCount || item.toDay < item.fromDay) && <Alert severity="error" sx={{ mt: 1.5 }}>Resource day ranges must remain within Day 1 through Day {dayCount}, and To day cannot come before From day.</Alert>}
             </Box>
-            <Box sx={{ gridColumn: { md: '1 / -1' }, p: 2, border: '1px solid #dce9f3', borderRadius: 2, bgcolor: '#f8fbfe' }}>
+            {showCompletionRules && <Box sx={{ gridColumn: { md: '1 / -1' }, p: 2, border: '1px solid #dce9f3', borderRadius: 2, bgcolor: '#f8fbfe' }}>
               <Typography variant="subtitle1" sx={{ fontWeight: 750 }}>Completion rules</Typography>
               <Typography variant="caption" color="text.secondary">Completion is calculated from saved trainee records. Configure the rules required for this plan.</Typography>
               <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,minmax(0,1fr))' }, gap: 1, mt: 1 }}>
@@ -134,7 +135,7 @@ export default function TrainingPlanPage() {
                 <FormControlLabel control={<Checkbox checked={completionCriteria.requireFeedback} onChange={e => setCompletionCriteria(current => ({ ...current, requireFeedback: e.target.checked }))} />} label="Require mandatory feedback submission" />
                 <FormControlLabel control={<Checkbox checked={completionCriteria.requireExternalCourse} onChange={e => setCompletionCriteria(current => ({ ...current, requireExternalCourse: e.target.checked }))} />} label="Require linked external course completion" />
               </Box>
-            </Box>
+            </Box>}
             <TextField fullWidth multiline minRows={3} label="Description (optional)" value={description} onChange={e => setDescription(e.target.value)} inputProps={{ maxLength: 1000 }} sx={{ gridColumn: { md: '1 / -1' } }} placeholder="Describe the learning objectives or intended outcomes." />
             <FormControl fullWidth><InputLabel>Status</InputLabel><Select label="Status" value={status} onChange={e => setStatus(e.target.value as PlanStatus)}>{(['Draft', 'Active', 'Inactive'] as const).map(item => <MenuItem key={item} value={item}>{item}</MenuItem>)}</Select></FormControl>
             {!editingId && <Box sx={{ display: 'flex', alignItems: 'center', px: 1.5, borderRadius: 1, bgcolor: '#f4f8fc' }}><Typography variant="body2" sx={{ color: '#71839a' }}>Training_Plan_Code</Typography><Typography sx={{ ml: 'auto', fontWeight: 750, color: '#176fba' }}>{nextCode(plans)} <Typography component="span" variant="caption" color="text.secondary">(assigned on save)</Typography></Typography></Box>}

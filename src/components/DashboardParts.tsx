@@ -88,7 +88,8 @@ export function Sidebar({ activePage = 'Dashboard' }: { activePage?: AppPage }) 
     }
     const href = item.matches('a') ? item.getAttribute('href') : item.querySelector<HTMLAnchorElement>('a')?.getAttribute('href');
     const menu = href === '#/upload-documents' ? 'upload-documents' : href === '#/trainer-evidence' ? 'trainer-evidence' : menuByLabel[label];
-    if (menu && !canAccessMenu(role, menu)) item.remove();
+    const hiddenForTrainee = role === 'trainee' && !['Dashboard', 'Content Library'].includes(label);
+    if ((menu && !canAccessMenu(role, menu)) || hiddenForTrainee) item.remove();
   });
   const collapseButton = sidebarDocument.querySelector<HTMLButtonElement>('.sidebar .collapse');
   collapseButton?.setAttribute('title', collapseButton.getAttribute('aria-label') ?? 'Collapse navigation');

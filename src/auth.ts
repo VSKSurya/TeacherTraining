@@ -30,7 +30,7 @@ export type UserRecord = { userId: string; role: UserRole; active: boolean; emai
 export type SessionUser = Pick<UserRecord, 'userId' | 'role'>;
 
 export const DEMO_PASSWORD = 'demo1@123';
-export const TRAINER_DEFAULT_PASSWORD = 'Pass@123';
+export const TRAINER_DEFAULT_PASSWORD = DEMO_PASSWORD;
 export const ROLE_LABELS: Record<UserRole, string> = {
   'sponsor-admin': 'ERNET Admin',
   'schoolnet-super-admin': 'Schoolnet Super Admin',
@@ -50,7 +50,7 @@ const ROLE_MENUS: Record<UserRole, readonly MenuKey[]> = {
   'schoolnet-project-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'certificates', 'mis-reports', 'trainer-repository', 'trainer-evidence'],
   'state-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'upload-trainees', 'attendance', 'assessment-feedback', 'mis-reports', 'trainer-repository', 'trainer-evidence'],
   'school-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'trainer-repository'],
-  trainer: ['dashboard', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'trainer-repository', 'upload-documents'],
+  trainer: ['dashboard', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'upload-documents'],
   trainee: ['dashboard', 'content-library', 'assessments', 'assessment-feedback', 'certificates', 'trainee-evidence'],
   'reporting-audit-user': ['dashboard', 'projects', 'mis-reports'],
 };
@@ -86,6 +86,7 @@ export function canAccessRoute(role: UserRole, path: string) {
 
 const USERS_KEY = 'teacher-training-users';
 const SESSION_KEY = 'teacher-training-session';
+const TRAINER_PASSWORD_MIGRATION_KEY = 'teacher-training-trainer-default-password-v1';
 const DEFAULT_USERS: UserRecord[] = [
   { userId: 'Demo1', role: 'sponsor-admin', active: true, email: 'Demo1@gmail.com' },
   { userId: 'Demo2', role: 'schoolnet-super-admin', active: true, email: 'Demo2@gmail.com' },
@@ -130,6 +131,13 @@ export function getUsers(): UserRecord[] {
     else if (!existing.email && demoUser.email) existing.email = demoUser.email;
   }
 
+  if (localStorage.getItem(TRAINER_PASSWORD_MIGRATION_KEY) !== 'complete') {
+    for (const user of users) {
+      if (user.role === 'trainer') user.password = TRAINER_DEFAULT_PASSWORD;
+    }
+    localStorage.setItem(TRAINER_PASSWORD_MIGRATION_KEY, 'complete');
+  }
+
   localStorage.setItem(USERS_KEY, JSON.stringify(users));
   return users;
 }
@@ -156,8 +164,23 @@ export function getSession(): SessionUser | null {
 }
 
 export function signIn(userId: string, password: string): SessionUser | null {
-  const user = getUsers().find(item => item.userId.toLowerCase() === userId.trim().toLowerCase() && item.active);
-  if (!user || password !== (user.password ?? DEMO_PASSWORD)) return null;
+  const identity = userId.trim().toLowerCase();
+  const users = getUsers();
+  let user = users.find(item => item.userId.toLowerCase() === identity && item.active);
+  if (!user) {
+    try {
+      const profiles: unknown = JSON.parse(localStorage.getItem('teacher-training-trainer-profiles') ?? '[]');
+      if (Array.isArray(profiles)) {
+        const profile = profiles.find(item => item && typeof item === 'object' && typeof item.trainerCode === 'string' && item.trainerCode.trim().toLowerCase() === identity && item.active !== false) as { userId?: unknown; trainerCode: string } | undefined;
+        const linkedUserId = typeof profile?.userId === 'string' && profile.userId.trim() ? profile.userId.trim() : profile?.trainerCode;
+        if (linkedUserId) user = users.find(item => item.userId.toLowerCase() === linkedUserId.toLowerCase() && item.role === 'trainer' && item.active);
+      }
+    } catch { /* Malformed profile data should not prevent normal sign-in. */ }
+  }
+  const matchesPassword = user && (user.role === 'trainer'
+    ? password === TRAINER_DEFAULT_PASSWORD
+    : password === (user.password ?? DEMO_PASSWORD));
+  if (!user || !matchesPassword) return null;
   const session = { userId: user.userId, role: user.role };
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   return session;
