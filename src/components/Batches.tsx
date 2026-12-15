@@ -296,8 +296,8 @@ export default function Batches() {
           if (availability.conflicts.length) errors.push(`Trainer availability conflict: ${availability.conflicts.join('; ')}.`);
           if (availability.undeclared.length) warnings.push(`No declared availability for ${trainerProfile.name} on ${availability.undeclared.join(', ')}; confirm availability before scheduling.`);
         }
-        const plannedConflict = trainerProfile ? trainerDateConflict([...prior, ...rows.flatMap(item => item.batch ? [item.batch] : [])], trainerProfile, trainingDates) : undefined;
-        if (plannedConflict) errors.push(`Trainer ${trainerProfile?.trainerCode ?? trainerCode} is already assigned to batch ${plannedConflict.batchCode} on one or more of these training dates.`);
+        const plannedConflict = trainerProfile ? trainerDateConflict([...prior, ...rows.flatMap(item => item.batch ? [item.batch] : [])], trainerProfile, trainingDates, startTime ?? '', endTime ?? '') : undefined;
+        if (plannedConflict) errors.push(`Trainer ${trainerProfile?.trainerCode ?? trainerCode} has an overlapping schedule with batch ${plannedConflict.batchCode} on one or more of these training dates.`);
       }
       if (startDate && duration > 0 && Number.isInteger(duration)) {
         for (const date of trainingDates) {
@@ -376,8 +376,8 @@ export default function Batches() {
     const weeklyOffDays = manualDraft.weeklyOffDays === 'None' ? [] : manualDraft.weeklyOffDays === 'Sunday' ? [0] : [0, 6];
     const dates = manualScheduleDays(manualDraft.startDate, duration, holidays, manualDraft.state, manualDraft.durationUnit, manualDraft.weeklyOffDays);
     const end = dates.at(-1)!;
-    const bookingConflict = trainerDateConflict(batches, trainerProfile, dates, manualEditingBatch?.id);
-    if (bookingConflict) { setManualStep(3); setManualError(`Trainer ${trainerProfile.trainerCode} is already assigned to batch ${bookingConflict.batchCode} on one or more of these training dates.`); return; }
+    const bookingConflict = trainerDateConflict(batches, trainerProfile, dates, manualDraft.startTime, manualDraft.endTime, manualEditingBatch?.id);
+    if (bookingConflict) { setManualStep(3); setManualError(`Trainer ${trainerProfile.trainerCode} has an overlapping schedule with batch ${bookingConflict.batchCode} on one or more of these training dates.`); return; }
     const conflict = trainerAvailabilityConflict(trainerProfile.userId || trainerProfile.trainerCode, dates, manualDraft.startTime, manualDraft.endTime);
     if (conflict.conflicts.length) { setManualStep(3); setManualError(`Trainer availability conflict: ${conflict.conflicts.join('; ')}.`); return; }
     const school = kgbvSchools.find(item => item.udise === manualDraft.venueUdise);
@@ -446,8 +446,8 @@ export default function Batches() {
     if (editBatch.registrationCapacity !== undefined && editBatch.registrationCapacity < activeRegistrations) { setEditError(`Capacity cannot be lower than the ${activeRegistrations} existing active registrations.`); return; }
     const project = projects.find(item => item.id === editBatch.projectId);
     if (project && (start < project.startDate || end > project.endDate)) { setEditError('The calculated training dates must remain within the project period.'); return; }
-    const conflict = trainerDateConflict(batches, editTrainerProfile, dates, editBatch.id);
-    if (conflict) { setEditError(`Trainer ${editTrainerProfile.trainerCode} is already assigned to batch ${conflict.batchCode} on one or more of these training dates.`); return; }
+    const conflict = trainerDateConflict(batches, editTrainerProfile, dates, startTime, endTime, editBatch.id);
+    if (conflict) { setEditError(`Trainer ${editTrainerProfile.trainerCode} has an overlapping schedule with batch ${conflict.batchCode} on one or more of these training dates.`); return; }
     const updatedBatch = { ...editBatch, trainerProfileCode: editTrainerProfile.trainerCode, trainerName: editTrainerProfile.name, trainingDates: dates, trainingEndAuto: end };
     const next = batches.map(item => item.id === editBatch.id ? updatedBatch : item); localStorage.setItem(BATCHES_KEY, JSON.stringify(next)); setBatches(next); setEditBatch(null); setEditError('');
   }
@@ -672,11 +672,16 @@ export default function Batches() {
     </Dialog>
   </div>;
 }
-function trainerDateConflict(batches: Batch[], trainer: { userId?: string; trainerCode: string }, dates: string[], excludeBatchId?: string) {
+function trainerDateConflict(batches: Batch[], trainer: { userId?: string; trainerCode: string }, dates: string[], startTime: string, endTime: string, excludeBatchId?: string) {
   const trainerIds = new Set([trainer.userId, trainer.trainerCode].filter((value): value is string => Boolean(value?.trim())).map(value => value.toLowerCase()));
   return batches.find(batch => {
     if (batch.id === excludeBatchId || ['cancelled', 'canceled', 'archived'].includes(String(batch.status ?? '').toLowerCase())) return false;
     const batchTrainerIds = [batch.trainerCode, batch.trainerProfileCode].filter((value): value is string => Boolean(value?.trim())).map(value => value.toLowerCase());
-    return batchTrainerIds.some(value => trainerIds.has(value)) && batchDates(batch).some(date => dates.includes(date));
+    const sameTrainer = batchTrainerIds.some(value => trainerIds.has(value));
+    const sameTrainingDay = batchDates(batch).some(date => dates.includes(date));
+    const batchStart = batch.trainingStartTime || '00:00';
+    const batchEnd = batch.trainingEndTime || '24:00';
+    const overlaps = startTime < batchEnd && batchStart < endTime;
+    return sameTrainer && sameTrainingDay && overlaps;
   });
 }
