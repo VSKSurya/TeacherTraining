@@ -20,6 +20,7 @@ export type MenuKey =
   | 'certificates'
   | 'mis-reports'
   | 'holiday-master'
+  | 'role-management'
   | 'trainer-repository'
   | 'trainer-evidence'
   | 'trainee-evidence'
@@ -46,7 +47,7 @@ export const ROLES = Object.keys(ROLE_LABELS) as UserRole[];
 
 const ROLE_MENUS: Record<UserRole, readonly MenuKey[]> = {
   'sponsor-admin': ['dashboard', 'content-library', 'assessment-feedback', 'mis-reports', 'trainer-repository', 'trainer-evidence'],
-  'schoolnet-super-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'certificates', 'mis-reports', 'holiday-master', 'trainer-repository', 'trainer-evidence'],
+  'schoolnet-super-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'certificates', 'mis-reports', 'holiday-master', 'role-management', 'trainer-repository', 'trainer-evidence'],
   'schoolnet-project-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'certificates', 'mis-reports', 'trainer-repository', 'trainer-evidence'],
   'state-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'upload-trainees', 'attendance', 'assessment-feedback', 'mis-reports', 'trainer-repository', 'trainer-evidence'],
   'school-admin': ['dashboard', 'projects', 'training-plans', 'batches', 'upload-trainees', 'attendance', 'content-library', 'assessment-feedback', 'trainer-repository'],
@@ -56,7 +57,22 @@ const ROLE_MENUS: Record<UserRole, readonly MenuKey[]> = {
 };
 
 export function canAccessMenu(role: UserRole, menu: MenuKey) {
+  if (menu === 'role-management') return role === 'schoolnet-super-admin';
+  try {
+    const saved = JSON.parse(localStorage.getItem('teacher-training-role-menus') ?? 'null') as Partial<Record<UserRole, MenuKey[]>> | null;
+    if (saved?.[role]) return saved[role]!.includes(menu);
+  } catch { /* fall back to the default role menu */ }
   return ROLE_MENUS[role].includes(menu);
+}
+
+export function getRoleMenus(): Record<UserRole, MenuKey[]> {
+  let saved: Partial<Record<UserRole, MenuKey[]>> = {};
+  try { saved = JSON.parse(localStorage.getItem('teacher-training-role-menus') ?? '{}') as Partial<Record<UserRole, MenuKey[]>>; } catch { /* use defaults */ }
+  return Object.fromEntries(ROLES.map(role => [role, [...new Set((saved[role] ?? ROLE_MENUS[role]).filter(menu => menu !== 'role-management'))]])) as Record<UserRole, MenuKey[]>;
+}
+
+export function saveRoleMenus(menus: Record<UserRole, MenuKey[]>) {
+  localStorage.setItem('teacher-training-role-menus', JSON.stringify(menus));
 }
 
 export function canManageContentLibrary(userId: string | undefined) {
@@ -74,6 +90,7 @@ export function canAccessRoute(role: UserRole, path: string) {
   if (path === '/registration-requests') return ['schoolnet-super-admin', 'schoolnet-project-admin', 'state-admin', 'school-admin', 'trainer'].includes(role);
   if (!path || path === '/') return canAccessMenu(role, 'dashboard');
   if (path === '/holiday-master') return canAccessMenu(role, 'holiday-master');
+  if (path === '/role-management') return role === 'schoolnet-super-admin';
   if (path === '/content-library') return canAccessMenu(role, 'content-library');
   if (path === '/projects') return canAccessMenu(role, 'projects');
   if (path === '/training-plans') return canAccessMenu(role, 'training-plans');

@@ -4,6 +4,7 @@ import './reports/reports.css';
 import './font-scale.css';
 import './display-fixes.css';
 import './holiday-master.css';
+import './role-management.css';
 import './compliance.css';
 import './projects.css';
 import './certificate.css';

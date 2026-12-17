@@ -10,6 +10,7 @@ import Login from './Login';
 import PasswordRecovery from './PasswordRecovery';
 import ComingSoon from './ComingSoon';
 import HolidayMaster from './HolidayMaster';
+import RoleManagement from './RoleManagement';
 import Projects from './Projects';
 import TrainingPlanPage from './components/TrainingPlan';
 import Batches from './components/Batches';
@@ -70,7 +71,7 @@ function AppContent() {
       '/projects': 'Projects', '/training-plans': 'Training Plans', '/batches': 'Batches',
       '/upload-trainees': 'Assign Trainees',
       '/registration-requests': 'Registration Requests', '/trainers': 'Trainer Directory', '/trainer-evidence': 'Trainer Evidence', '/trainee-evidence': 'Training Evidence', '/upload-documents': 'Training Evidence', '/change-password': 'Change Password',
-      '/attendance': 'Attendance', '/holiday-master': 'Holiday Master',
+      '/attendance': 'Attendance', '/holiday-master': 'Holiday Master', '/role-management': 'Role Management',
       '/content-library': 'Learning Library', '/content-library/add': 'Add Content Library', '/assessments': 'Assessments and Feedback',
       '/certificates': 'Certificate Templates',
       '/compliance': 'GIGW 3.0 Compliance Checklist',
@@ -125,6 +126,7 @@ function AppContent() {
   if (path === '/upload-documents') return <TrainerEvidence />;
   if (path === '/attendance') return <Attendance />;
   if (path === '/holiday-master') return <HolidayMaster />;
+  if (path === '/role-management') return <RoleManagement />;
   if (path === '/content-library') return <ContentLibrary />;
   if (path === '/assessments') return <AssessmentFeedback />;
   if (path === '/certificates') return <CertificateTemplates />;
