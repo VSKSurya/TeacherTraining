@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Button, Dialog, IconButton, Snackbar } from '@mui/material';
+import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Checkbox, Chip, Dialog, FormControlLabel, IconButton, Paper, Radio, RadioGroup, Snackbar, Stack, TextField, Typography } from '@mui/material';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { useSelector } from 'react-redux';
 import { Sidebar, Topbar, Footer } from './components/DashboardParts';
 import type { RootState } from './store';
@@ -13,6 +14,49 @@ type FormRow = Record<string, unknown>;
 type ContentLibraryApiItem = { id: string; displayName: string; fileName: string; assetPath: string; category: Category; format: string; sizeBytes: number; language: string; tags: string[] };
 type VideoSection = { id: string; name: string; videos: Array<{ id: string; title: string; youtubeId: string; channel?: string; views?: string; published?: string; language?: string }> };
 type YoutubeResource = Resource & { youtubeId: string };
+
+function FormResourcePreview({ resource, answers, onAnswer }: { resource: Resource; answers: Record<string, string>; onAnswer: (id: string, value: string) => void }) {
+  const sections = (resource.questions ?? []).reduce<{ title: string; questions: FormRow[] }[]>((groups, question, index) => {
+    if (question.section === true) groups.push({ title: String(question.prompt ?? `Section ${groups.length + 1}`), questions: [] });
+    else {
+      if (!groups.length) groups.push({ title: 'Form questions', questions: [] });
+      groups[groups.length - 1].questions.push({ ...question, previewIndex: index + 1 });
+    }
+    return groups;
+  }, []);
+  return <Stack spacing={1.5} sx={{ p: .25 }}>
+    <Paper elevation={0} sx={{ p: { xs: 2, md: 2.5 }, border: '1px solid #d8e5f0', borderRadius: 2.5, background: 'linear-gradient(135deg, #f7fbff 0%, #fff 65%)' }}>
+      <Stack spacing={1}>
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap"><Chip size="small" color="primary" label="FORM PREVIEW" /><Chip size="small" variant="outlined" label={`${resource.questions?.filter(question => question.section !== true).length ?? 0} questions`} /></Stack>
+        <Typography variant="h5" fontWeight={800} color="#153f68">{resource.title}</Typography>
+        <Typography variant="body2" color="text.secondary">{resource.planCode || 'Training plan'} · Day {resource.day || 1}</Typography>
+      </Stack>
+    </Paper>
+    <Alert severity="info">Preview only. Answers entered here will not be submitted.</Alert>
+    {sections.map((section, sectionIndex) => <Accordion key={`${section.title}-${sectionIndex}`} defaultExpanded={sectionIndex === 0} disableGutters elevation={0} sx={{ border: '1px solid #dce6ef', borderRadius: '12px !important', overflow: 'hidden', '&:before': { display: 'none' } }}>
+      <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ px: 2, bgcolor: sectionIndex === 0 ? '#f5faff' : '#fff' }}>
+        <Stack direction="row" alignItems="center" spacing={1.25}><Box sx={{ width: 30, height: 30, display: 'grid', placeItems: 'center', borderRadius: '50%', bgcolor: '#e5f1fb', color: '#176fba', fontWeight: 800 }}>{String.fromCharCode(65 + sectionIndex)}</Box><Box><Typography fontWeight={750}>{section.title.replace(/^Section [A-Z]: /, '')}</Typography><Typography variant="caption" color="text.secondary">{section.questions.length} questions</Typography></Box></Stack>
+      </AccordionSummary>
+      <AccordionDetails sx={{ display: 'grid', gap: 1.25, p: { xs: 1.25, md: 2 } }}>
+        {section.questions.map(question => {
+          const id = String(question.id ?? question.previewIndex);
+          const prompt = String(question.prompt ?? `Question ${question.previewIndex}`);
+          const options = Array.isArray(question.options) ? question.options.filter((option): option is string => typeof option === 'string') : [];
+          let selected: number[] = [];
+          if (question.selection === 'multiple') { try { selected = JSON.parse(answers[id] ?? '[]'); } catch { selected = []; } }
+          const longAnswer = /^Q(?:35|36|37)\./.test(prompt);
+          const completionDate = prompt.includes('Completion Date');
+          return <Paper key={id} variant="outlined" sx={{ p: 1.5, borderColor: '#e0e8ef', borderRadius: 2 }}>
+            <Typography fontWeight={700} sx={{ mb: 1 }}>{prompt}{question.required === true ? ' *' : ''}</Typography>
+            {question.selection === 'multiple' && options.length ? <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: .25 }}>{options.map((option, optionIndex) => <FormControlLabel key={optionIndex} sx={{ m: 0, px: .5 }} control={<Checkbox size="small" checked={selected.includes(optionIndex)} onChange={event => onAnswer(id, JSON.stringify(event.target.checked ? [...selected, optionIndex] : selected.filter(item => item !== optionIndex)))} />} label={option} />)}</Box>
+              : options.length ? <RadioGroup value={answers[id] ?? ''} onChange={event => onAnswer(id, event.target.value)} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(auto-fit, minmax(170px, 1fr))' }, gap: .5 }}>{options.map((option, optionIndex) => <FormControlLabel key={optionIndex} value={String(optionIndex)} sx={{ m: 0, px: .5, border: '1px solid #e6edf3', borderRadius: 1.5 }} control={<Radio size="small" />} label={option} />)}</RadioGroup>
+                : <TextField fullWidth type={completionDate ? 'date' : 'text'} multiline={longAnswer} minRows={longAnswer ? 3 : undefined} InputLabelProps={completionDate ? { shrink: true } : undefined} value={answers[id] ?? ''} onChange={event => onAnswer(id, event.target.value)} placeholder={longAnswer ? 'Share your response' : 'Enter your response'} />}
+          </Paper>;
+        })}
+      </AccordionDetails>
+    </Accordion>)}
+  </Stack>;
+}
 const publicAsset = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\/+/, '')}`;
 const categories = ['All', 'Presentation', 'Video', 'Documents', 'Forms'] as const;
 const languages = ['All Languages', 'English', 'Hindi', 'Gujarati'];
@@ -256,7 +300,7 @@ export default function ContentLibrary() {
     </main>
     <Dialog open={showDialog} onClose={() => setPreview(null)} maxWidth={false} PaperProps={{ className: 'library-preview-paper' }}>
       {preview && <><div className="dialog-head"><h2>{preview.title}</h2><IconButton className="close" aria-label="Close preview" onClick={() => setPreview(null)}>×</IconButton></div><div className="dialog-content">{!preview.youtubeId && <div className="preview-toolbar"><span>{preview.format} · {preview.size}</span>{preview.format !== 'FORM' && <a className="preview-download" href={preview.url} download={preview.file} onClick={() => downloadResource(preview)}>Download file</a>}</div>}
-        {preview.format === 'FORM' ? <div className="form-preview"><p className="form-preview-meta">{preview.planCode} · Day {preview.day} · {preview.questions?.length ?? 0} question(s)</p><p className="form-preview-note">Preview only. Answers entered here will not be submitted.</p>{preview.questions?.map((question, index) => { const questionId = String(question.id ?? index); const options = Array.isArray(question.options) ? question.options.filter((option): option is string => typeof option === 'string') : []; const prompt = typeof question.prompt === 'string' ? question.prompt : `Question ${index + 1}`; return <section className="form-preview-question" key={questionId}><h3>{index + 1}. {prompt}{question.required ? ' *' : ''}</h3>{question.selection === 'multiple' && options.length ? options.map((option, optionIndex) => { let selected: number[] = []; try { selected = JSON.parse(previewAnswers[questionId] ?? '[]'); } catch { /* Empty selection */ } return <label className="form-preview-option" key={optionIndex}><input type="checkbox" checked={selected.includes(optionIndex)} onChange={event => setPreviewAnswers(current => ({ ...current, [questionId]: JSON.stringify(event.target.checked ? [...selected, optionIndex] : selected.filter(item => item !== optionIndex)) }))} />{option}</label>; }) : options.length ? options.map((option, optionIndex) => <label className="form-preview-option" key={optionIndex}><input type="radio" name={`form-preview-${questionId}`} checked={previewAnswers[questionId] === String(optionIndex)} onChange={() => setPreviewAnswers(current => ({ ...current, [questionId]: String(optionIndex) }))} />{option}</label>) : <textarea value={previewAnswers[questionId] ?? ''} onChange={event => setPreviewAnswers(current => ({ ...current, [questionId]: event.target.value }))} placeholder="Type your response" rows={2} />}</section>; })}</div> : preview.youtubeId ? <iframe className="preview-media youtube-preview" src={`https://www.youtube-nocookie.com/embed/${preview.youtubeId}?autoplay=1`} title={`YouTube video: ${preview.title}`} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /> : preview.category === 'Video' ? <video className="preview-video" controls autoPlay src={preview.url} /> : preview.format === 'PDF' ? <iframe className="preview-media" style={{ height: '65vh' }} src={preview.url} title={`Preview: ${preview.title}`} /> : ['PNG', 'JPG', 'WEBP'].includes(preview.format) ? <img className="preview-media" src={preview.url} alt={preview.title} /> : <pre className="preview-text">{previewText || 'Loading preview…'}</pre>}
+        {preview.format === 'FORM' ? <FormResourcePreview resource={preview} answers={previewAnswers} onAnswer={(questionId, value) => setPreviewAnswers(current => ({ ...current, [questionId]: value }))} /> : preview.youtubeId ? <iframe className="preview-media youtube-preview" src={`https://www.youtube-nocookie.com/embed/${preview.youtubeId}?autoplay=1`} title={`YouTube video: ${preview.title}`} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /> : preview.category === 'Video' ? <video className="preview-video" controls autoPlay src={preview.url} /> : preview.format === 'PDF' ? <iframe className="preview-media" style={{ height: '65vh' }} src={preview.url} title={`Preview: ${preview.title}`} /> : ['PNG', 'JPG', 'WEBP'].includes(preview.format) ? <img className="preview-media" src={preview.url} alt={preview.title} /> : <pre className="preview-text">{previewText || 'Loading preview…'}</pre>}
       </div></>}
     </Dialog>
     <Snackbar open={Boolean(toast)} autoHideDuration={2800} onClose={() => setToast('')} message={toast} />
