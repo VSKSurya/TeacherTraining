@@ -31,6 +31,7 @@ import ChangePassword from './components/ChangePassword';
 import AssessmentFeedback from './components/AssessmentFeedback';
 import CertificateTemplates from './components/CertificateTemplates';
 import ComplianceChecklist from './ComplianceChecklist';
+import MyProfile from './components/MyProfile';
 import { canAccessRoute, canManageContentLibrary, getSession, ROLE_LABELS } from './auth';
 
 const theme = createTheme({
@@ -70,7 +71,7 @@ function AppContent() {
       '/login': 'Sign In', '/privacy-policy': 'Privacy Policy', '/consent-form': 'Consent Form', '/register': 'Open Registration', '/recover-trainee': 'Recover Trainee ID',
       '/projects': 'Projects', '/training-plans': 'Training Plans', '/batches': 'Batches',
       '/upload-trainees': 'Assign Trainees',
-      '/registration-requests': 'Registration Requests', '/trainers': 'Trainer Directory', '/trainer-evidence': 'Trainer Evidence', '/trainee-evidence': 'Training Evidence', '/upload-documents': 'Training Evidence', '/change-password': 'Change Password',
+      '/registration-requests': 'Registration Requests', '/trainers': 'Trainer Directory', '/trainer-evidence': 'Trainer Evidence', '/trainee-evidence': 'Training Evidence', '/upload-documents': 'Training Evidence', '/change-password': 'Change Password', '/profile': 'My Profile',
       '/attendance': 'Attendance', '/holiday-master': 'Holiday Master', '/role-management': 'Role Management',
       '/content-library': 'Learning Library', '/content-library/add': 'Add Content Library', '/assessments': 'Assessments and Feedback',
       '/certificates': 'Certificate Templates',
@@ -101,6 +102,10 @@ function AppContent() {
   if (path === '/register') return <OpenRegistration />;
   if (path === '/recover-trainee') return <RecoverTraineeId />;
   if (!session) return <Login />;
+  if (path === '/profile') {
+    const profilePage = <ThemeProvider theme={theme}><CssBaseline /><MyProfile /></ThemeProvider>;
+    return session.role === 'trainee' ? <TraineeConsentGate>{profilePage}</TraineeConsentGate> : profilePage;
+  }
   if (path === '/content-library/add') return canManageContentLibrary(session.userId) ? <AddContentLibrary /> : <DashboardFrame />;
   if (path === '/upload-trainees') return canAccessRoute(session.role, path) ? <UploadTrainees /> : <DashboardFrame />;
   if (path === '/change-password') return <ThemeProvider theme={theme}><CssBaseline /><ChangePassword /></ThemeProvider>;

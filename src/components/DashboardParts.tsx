@@ -19,7 +19,7 @@ const Markup = memo(function Markup({ html, className }: { html: string; classNa
   const baseAwareHtml = html.replace(/\b(src|href)="\/(?!\/)/g, (_match, attribute: string) => `${attribute}="${import.meta.env.BASE_URL}`);
   return <div className={`component-markup ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: baseAwareHtml }} />;
 });
-export type AppPage = 'Dashboard' | 'Projects' | 'Training Plans' | 'Batches' | 'Assign Trainees' | 'Attendance' | 'Content Library' | 'Assessments & Feedback' | 'Certificates' | 'Batch Performance' | 'Training Summary' | 'Attendance Report' | 'Assessment & Feedback Report' | 'Participant Wise Feedback Report' | 'Holiday Master' | 'Role Management' | 'Trainer Directory' | 'Uploaded Documents' | 'Upload Documents' | 'Training Evidence' | 'Compliance Checklist';
+export type AppPage = 'Dashboard' | 'Projects' | 'Training Plans' | 'Batches' | 'Assign Trainees' | 'Attendance' | 'Content Library' | 'Assessments & Feedback' | 'Certificates' | 'Batch Performance' | 'Training Summary' | 'Attendance Report' | 'Assessment & Feedback Report' | 'Participant Wise Feedback Report' | 'Holiday Master' | 'Role Management' | 'Trainer Directory' | 'Uploaded Documents' | 'Upload Documents' | 'Training Evidence' | 'Compliance Checklist' | 'My Profile';
 export function Sidebar({ activePage = 'Dashboard' }: { activePage?: AppPage }) {
   const dashboard = activePage === 'Dashboard';
   const role = getSession()?.role ?? 'sponsor-admin';
@@ -31,6 +31,7 @@ export function Sidebar({ activePage = 'Dashboard' }: { activePage?: AppPage }) 
     .replace('class="side-link" href="#attendance"', `class="side-link${activePage === 'Attendance' ? ' active' : ''}" href="#/attendance"${activePage === 'Attendance' ? ' aria-current="page"' : ''}`)
     .replace('class="side-link" href="Attendance.html"', `class="side-link${activePage === 'Attendance' ? ' active' : ''}" href="#/attendance"${activePage === 'Attendance' ? ' aria-current="page"' : ''}`)
     .replace('class="side-link" href="ContentLibrary.html"', `class="side-link${activePage === 'Content Library' ? ' active' : ''}" href="#/content-library"${activePage === 'Content Library' ? ' aria-current="page"' : ''}`);
+  html = html.replace('</nav>', `<a class="side-link${activePage === 'My Profile' ? ' active' : ''}" href="#/profile"${activePage === 'My Profile' ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="8" r="3.3" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 20c.7-3.4 3.1-5.2 7.5-5.2s6.8 1.8 7.5 5.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>My Profile</span></a></nav>`);
   const evidenceHref = role === 'trainer' ? '#/upload-documents' : role === 'trainee' ? '#/trainee-evidence' : '#/trainer-evidence';
   const evidencePage = role === 'trainer' ? 'Upload Documents' : role === 'trainee' ? 'Training Evidence' : 'Uploaded Documents';
   html = html.replace('</nav>', `<a class="side-link${activePage === 'Trainer Directory' ? ' active' : ''}" href="#/trainers"${activePage === 'Trainer Directory' ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9" cy="8" r="3.2" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 20c.4-3.5 2.2-5.3 5.5-5.3s5.1 1.8 5.5 5.3M16 7h5m-5 4h5m-5 4h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Trainer Directory</span></a><a class="side-link${activePage === evidencePage ? ' active' : ''}" href="${evidenceHref}"${activePage === evidencePage ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6.5 3.5h8l4 4v12a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4.5 19.5v-14A2 2 0 0 1 6.5 3.5Zm8 0v4h4M8 11.5h8M8 14.5h5m.5 3 1.5 1.5 3-3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Training Evidence</span></a><a class="side-link${activePage === 'Holiday Master' ? ' active' : ''}" href="#/holiday-master"${activePage === 'Holiday Master' ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M7.5 3v4m9-4v4m-13 2h17M8 13h3m2 0h3m-8 4h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Holiday Master</span></a><a class="side-link${activePage === 'Role Management' ? ' active' : ''}" href="#/role-management"${activePage === 'Role Management' ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 4 6v5c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6l-8-3Z" stroke="currentColor" stroke-width="1.7"/><path d="M9 12h6m-3-3v6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Role Management</span></a></nav>`);
@@ -88,7 +89,7 @@ export function Sidebar({ activePage = 'Dashboard' }: { activePage?: AppPage }) 
     }
     const href = item.matches('a') ? item.getAttribute('href') : item.querySelector<HTMLAnchorElement>('a')?.getAttribute('href');
     const menu = href === '#/upload-documents' ? 'upload-documents' : href === '#/trainer-evidence' ? 'trainer-evidence' : menuByLabel[label];
-    const hiddenForTrainee = role === 'trainee' && !['Dashboard', 'Content Library'].includes(label);
+    const hiddenForTrainee = role === 'trainee' && !['Dashboard', 'Content Library', 'My Profile'].includes(label);
     if ((menu && !canAccessMenu(role, menu)) || hiddenForTrainee) item.remove();
   });
   const collapseButton = sidebarDocument.querySelector<HTMLButtonElement>('.sidebar .collapse');
@@ -228,7 +229,6 @@ export function Topbar({ title = 'Dashboard', logoSrc }: { title?: string; descr
     try { return { ...defaults, ...JSON.parse(window.localStorage.getItem('teacher-training-accessibility') ?? '{}') }; } catch { return defaults; }
   });
   const [profileAnchor, setProfileAnchor] = useState<HTMLElement | null>(null);
-  const [profileOpen, setProfileOpen] = useState(false);
   const updateFontScale = (action: 'increase' | 'decrease' | 'reset') => {
     const current = readFontScale();
     const next = action === 'reset' ? DEFAULT_FONT_SCALE : action === 'increase' ? current + 0.1 : current - 0.1;
@@ -322,18 +322,11 @@ export function Topbar({ title = 'Dashboard', logoSrc }: { title?: string; descr
   </Popover><Popover open={Boolean(profileAnchor)} anchorEl={profileAnchor} onClose={() => setProfileAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }} marginThreshold={12}>
     <Box sx={{ width: 230, p: 1 }}>
       <Box sx={{ px: 1.25, py: 1 }}><Typography variant="body2" sx={{ fontWeight: 750, color: '#12365c' }}>{roleLabel}</Typography><Typography variant="caption" sx={{ display: 'block', color: '#71839a' }}>User ID: {session?.userId ?? 'Not signed in'}</Typography><Typography variant="caption" sx={{ color: '#71839a' }}>Last login: {lastLogin ? formatDateTime(lastLogin) : 'First visit on this device'}</Typography></Box>
-      <Box component="button" type="button" onClick={() => { setProfileAnchor(null); setProfileOpen(true); }} sx={{ display: 'block', width: '100%', px: 1.25, py: 1, border: 0, borderRadius: 1, bgcolor: 'transparent', color: '#244765', textAlign: 'left', cursor: 'pointer', '&:hover': { bgcolor: '#f2f6fa' } }}>My Profile</Box>
+      <Box component="button" type="button" onClick={() => { setProfileAnchor(null); window.location.hash = '#/profile'; }} sx={{ display: 'block', width: '100%', px: 1.25, py: 1, border: 0, borderRadius: 1, bgcolor: 'transparent', color: '#244765', textAlign: 'left', cursor: 'pointer', '&:hover': { bgcolor: '#f2f6fa' } }}>My Profile</Box>
       <Box component="button" type="button" onClick={() => { setProfileAnchor(null); window.location.hash = '#/change-password'; }} sx={{ display: 'block', width: '100%', px: 1.25, py: 1, border: 0, borderRadius: 1, bgcolor: 'transparent', color: '#176fba', textAlign: 'left', cursor: 'pointer', '&:hover': { bgcolor: '#f2f6fa' } }}>Change password</Box>
       <Box component="button" type="button" onClick={() => { setProfileAnchor(null); signOut(); window.localStorage.removeItem('teacher-training-last-login'); window.location.assign(`${import.meta.env.BASE_URL}#/login`); }} sx={{ display: 'block', width: '100%', px: 1.25, py: 1, border: 0, borderRadius: 1, bgcolor: 'transparent', color: '#a33a3a', textAlign: 'left', cursor: 'pointer', '&:hover': { bgcolor: '#fff4f4' } }}>Logout</Box>
     </Box>
-  </Popover><Dialog open={profileOpen} onClose={() => setProfileOpen(false)} PaperProps={{ sx: { width: 'min(400px, calc(100vw - 32px))', p: 2.5, borderRadius: 2 } }}>
-    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}><Typography variant="h6" sx={{ fontWeight: 750, color: '#12365c' }}>My Profile</Typography><IconButton aria-label="Close profile" onClick={() => setProfileOpen(false)}>×</IconButton></Box>
-    <Box sx={{ display: 'grid', gap: 1.25, mt: 1 }}>
-      <Box><Typography variant="caption" sx={{ color: '#71839a' }}>User ID</Typography><Typography variant="body2" sx={{ fontWeight: 650, color: '#244765' }}>{session?.userId ?? 'Not signed in'}</Typography></Box>
-      <Box><Typography variant="caption" sx={{ color: '#71839a' }}>Role</Typography><Typography variant="body2" sx={{ fontWeight: 650, color: '#244765' }}>{roleLabel}</Typography></Box>
-      <Box><Typography variant="caption" sx={{ color: '#71839a' }}>Last login</Typography><Typography variant="body2" sx={{ fontWeight: 650 }}>{lastLogin ? formatDateTime(lastLogin) : 'First visit on this device'}</Typography></Box>
-    </Box>
-  </Dialog></>;
+  </Popover></>;
 }
 export function Footer() { return <footer className="page-footer">© Schoolnet India Limited</footer>; }
 const studentModules = [
