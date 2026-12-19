@@ -2,11 +2,13 @@ import { useEffect, useState, type FormEvent } from 'react';
 import './login.css';
 import './login-scroll.css';
 import { signIn } from './auth';
+import { ConsentDocument } from './components/ConsentForm';
 
 export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState('');
   const [slide, setSlide] = useState(0);
+  const [showPrivacy, setShowPrivacy] = useState(false);
   const slides = [
     { eyebrow: 'TRAINING PROGRESS', title: 'Empowering Teachers, Transforming Classrooms', text: 'One connected platform to plan training, build teaching skills, track progress, and recognize achievements through certification.' },
     { eyebrow: 'CLASSROOM PRACTICE', title: 'Every Training Session Builds a Better Tomorrow', text: 'From training plans to classroom implementation, assessments, and certification—supporting every step of a teacher\'s professional growth' },
@@ -39,7 +41,7 @@ export default function Login() {
       <img className="adding-dimensions" src="/TeacherTraining/assets/AddingDimensions.png" alt="Adding Dimensions — Enhancing Teaching for Tomorrow" />
     </section>
     <section className="login-panel">
-      <div className="login-content">
+      {showPrivacy ? <div className="login-policy-content"><button className="login-policy-back" type="button" onClick={() => setShowPrivacy(false)}>Back to sign in</button><ConsentDocument privacy embedded onBack={() => setShowPrivacy(false)} /></div> : <div className="login-content">
         <img className="ernet-logo" src="/TeacherTraining/assets/ernet-client-logo.jpeg" alt="ERNet India — Education & Research Network" />
         <h2>Sign in</h2>
         <form onSubmit={submit}>
@@ -51,8 +53,8 @@ export default function Login() {
           <p className="forgot-password-link"><a href={`${import.meta.env.BASE_URL}#/forgot-password`}>Forgot Password?</a></p>
           {message && <p className="login-message" role="status">{message}</p>}
         </form>
-      </div>
-      <footer className="login-footer"><nav aria-label="Policies"><a href={`${import.meta.env.BASE_URL}#/privacy-policy`}>Privacy policy</a></nav><span>© 2026 Schoolnet India Limited</span></footer>
+      </div>}
+      <footer className="login-footer"><nav aria-label="Policies"><button type="button" onClick={() => setShowPrivacy(value => !value)}>{showPrivacy ? 'Back to sign in' : 'Privacy policy'}</button></nav><span>© 2026 Schoolnet India Limited</span></footer>
     </section>
   </main>;
 }

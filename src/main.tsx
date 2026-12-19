@@ -8,6 +8,7 @@ import './role-management.css';
 import './compliance.css';
 import './projects.css';
 import './certificate.css';
+import './teacherCertificate.css';
 import './theme.css';
 import React from 'react';
 import { createRoot } from 'react-dom/client';

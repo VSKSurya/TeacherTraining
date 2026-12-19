@@ -1,0 +1,26 @@
+.certificate-artboard{position:relative;isolation:isolate;container-type:inline-size;box-sizing:border-box;display:flex;width:100%;aspect-ratio:297/210;flex-direction:column;overflow:hidden;padding:3.5% 5.8% 3%;background:linear-gradient(115deg,#078fc2 0%,#00a5d1 54%,#078fc2 100%);color:#171717;font-family:Arial,Helvetica,sans-serif;text-align:center}
+.certificate-artboard:before{position:absolute;z-index:-1;inset:4.5% 3.8%;border:7px solid #fff;border-radius:30px 74px 30px 74px;background:#fff;box-shadow:inset 0 0 0 5px #00a1cf,inset 0 0 0 9px #fff;content:""}
+.certificate-artboard:after{position:absolute;z-index:-1;inset:2.8% 2.3%;border:2px solid #fff;border-radius:22px 88px 22px 88px;content:"";pointer-events:none}
+.certificate-artboard .cert-top{display:flex;min-height:14%;align-items:flex-start;justify-content:space-between;gap:4%;}
+.certificate-artboard .cert-ernet{width:20%;max-width:260px;max-height:80px;object-fit:contain;object-position:left top}
+.certificate-artboard .cert-schoolnet{display:block;color:#111;font:2.4cqw Georgia,'Times New Roman',serif;letter-spacing:.1cqw;white-space:nowrap}
+.certificate-artboard .cert-brand-row{display:flex;align-items:center;justify-content:center;gap:1px}
+.certificate-artboard .cert-schoolnet-orb{display:inline-block;width:.78em;height:.78em;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff8df,#f38653 40%,#dc4c1c 73%,#a82914);box-shadow:0 13px 0 -7px #333}
+.certificate-artboard .cert-schoolnet-sub{display:block;margin-top:8px;font:11px Arial,Helvetica,sans-serif;letter-spacing:5px;text-align:center}
+.certificate-artboard .cert-title{margin:1.5% 0;color:#ed4e20;font:italic 700 5.2cqw/1.05 'Monotype Corsiva','Brush Script MT','URW Chancery L','Apple Chancery','Segoe Script',cursive;white-space:nowrap}
+.certificate-artboard .cert-meta{display:flex;width:100%;justify-content:space-between;margin:0 0 1.6%;font-size:1.5cqw;text-align:left}
+.certificate-artboard .cert-meta>span{width:48%;white-space:nowrap}
+.certificate-artboard .cert-line{display:inline-block;min-width:42%;border-bottom:2px dotted #222;vertical-align:baseline}
+.certificate-artboard .cert-copy{font-size:1.8cqw;line-height:1.35}
+.certificate-artboard .cert-copy p{margin:1% 0}
+.certificate-artboard .cert-copy p{margin:2.2% 0}
+.certificate-artboard .cert-trainee{display:inline-block;min-width:55%;border-bottom:2px dotted #222}
+.certificate-artboard .cert-school{display:inline-block;min-width:16%;border-bottom:2px dotted #222}
+.certificate-artboard .cert-copy>p:nth-child(2){white-space:nowrap;font-size:.9em}
+.certificate-artboard .cert-training{font-weight:700}
+.certificate-artboard .cert-program{margin:1% auto 0!important;font-size:.7em;line-height:1.2}
+.certificate-artboard .cert-signatures{display:flex;justify-content:space-between;gap:10%;margin:auto 0 2.5%;padding-top:2%;font-size:1.3cqw}
+.certificate-artboard .cert-signature{width:38%;padding-top:7px;border-top:2px dotted #222}
+.certificate-artboard .cert-signature strong{display:block;font-size:1.12em}
+@media(max-width:700px){.certificate-artboard{min-height:480px;padding:5% 7% 4%}.certificate-artboard .cert-schoolnet{font-size:20px}.certificate-artboard .cert-schoolnet-sub{font-size:8px;letter-spacing:3px}.certificate-artboard .cert-title{font-size:clamp(26px,6vw,42px)}.certificate-artboard .cert-copy{font-size:clamp(12px,2vw,16px)}.certificate-artboard .cert-meta{font-size:11px}}
+@media print{@page{size:A4 landscape;margin:0}html,body{width:297mm;height:210mm;margin:0!important;background:#fff!important}.certificate-artboard{width:297mm;height:210mm;min-height:0;aspect-ratio:auto;padding:11mm 17mm 8mm;print-color-adjust:exact;-webkit-print-color-adjust:exact;break-after:avoid}.certificate-artboard .cert-title{font-size:44pt}.certificate-artboard .cert-copy{font-size:19pt}.certificate-artboard .cert-meta{font-size:15pt}.certificate-artboard .cert-signatures{font-size:13pt}}
